@@ -1093,6 +1093,8 @@ const GLOSS = new Uint8Array(256), SWAY = new Uint8Array(256);
 const DETAIL = new Uint8Array(256);
 [[BASALT, 1], [REDROCK, 1], [OBSIDIAN, 1], [LUMITE, 1], [FERRO, 1], [SOLARITE, 1], [CRYOLITE, 1], [MAGMA, 1], [SOIL, 2], [DUNE, 2], [ASHSAND, 2], [SALT, 2],
  [MOSS, 3], [AMBERGRASS, 3], [MYCEL, 3], [STALK, 4], [PLANKS, 4], [CAP, 5], [FROSTLEAF, 5], [GOLDLEAF, 5], [SNOW, 6], [ICE, 6]].forEach(([b, d]) => (DETAIL[b] = d));
+// 7: made things (hull, panels, bricks, paint, machines): soft-edged texels, fine brushed grain and bevelled block edges
+[HULL, PANEL, PLATE, BRICK, PAINT_W, PAINT_O, PAINT_T, PAINT_K, STRIP, LAMP, BENCH, BED, FURNACE, SOLAR, GEN, DRILL, ASSEMBLER, PAD, DOOR, CRYSTAL].forEach(b => (DETAIL[b] = 7));
 const smoothTex = new THREE.CanvasTexture(atlasCanvas); smoothTex.minFilter = THREE.LinearMipmapLinearFilter; smoothTex.magFilter = THREE.LinearFilter;
 const chunkMat = new THREE.ShaderMaterial({
   extensions: { derivatives: true },
@@ -1130,7 +1132,8 @@ const chunkMat = new THREE.ShaderMaterial({
       if (k < 3.5) return vn(q * vec2(31.0, 27.0)) * 0.5 + vn(q * 71.0) * 0.5;
       if (k < 4.5) return vn(q * vec2(26.0, 2.5)) * 0.6 + vn(q * vec2(70.0, 9.0)) * 0.4;
       if (k < 5.5) return vn(q * 7.0) * 0.45 + vn(q * 21.0) * 0.35 + vn(q * 55.0) * 0.2;
-      return vn(q * 6.0) * 0.6 + vn(q * 33.0) * 0.4;
+      if (k < 6.5) return vn(q * 6.0) * 0.6 + vn(q * 33.0) * 0.4;
+      return vn(q * vec2(96.0, 5.0)) * 0.55 + vn(q * 23.0) * 0.45;
     }
     float shadowTap(vec2 uv, float d) { return step(d, unpackRGBAToDepth(texture2D(shadowMap, uv))); }
     float shadowAt(vec3 wp) {
@@ -1162,7 +1165,7 @@ const chunkMat = new THREE.ShaderMaterial({
         if (dk > 0.5) {
           // natural surface: smooth the texture, then add fine detail and matching relief
           vec2 tp = vUv * 256.0 + 0.5, ti = floor(tp), tf = fract(tp); tf = clamp((tf - 0.5) * 1.6 + 0.5, 0.0, 1.0);
-          vec4 ts = texture2D(smap, (ti + tf - 0.5) / 256.0); t.rgb = mix(t.rgb, ts.rgb, vDepth < 24.0 ? 0.9 : 0.6);
+          vec4 ts = texture2D(smap, (ti + tf - 0.5) / 256.0); t.rgb = mix(t.rgb, ts.rgb, (vDepth < 24.0 ? 0.9 : 0.6) * (dk > 6.5 ? 0.6 : 1.0));
           vec3 T = abs(N.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : abs(N.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
           vec3 Bv = abs(N.y) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
           vec2 q = mod(vec2(dot(vWorld, T), dot(vWorld, Bv)), 256.0);
@@ -1170,11 +1173,16 @@ const chunkMat = new THREE.ShaderMaterial({
           float fade = 1.0 - smoothstep(14.0, 46.0, vDepth);
           float h = detailH(kk, q), e = 0.02;
           float hx = detailH(kk, q + vec2(e, 0.0)) - h, hy = detailH(kk, q + vec2(0.0, e)) - h;
-          float amp = kk < 1.5 ? 0.42 : kk < 2.5 ? 0.24 : kk < 3.5 ? 0.3 : kk < 4.5 ? 0.34 : kk < 5.5 ? 0.5 : 0.12;
+          float amp = kk < 1.5 ? 0.42 : kk < 2.5 ? 0.24 : kk < 3.5 ? 0.3 : kk < 4.5 ? 0.34 : kk < 5.5 ? 0.5 : kk < 6.5 ? 0.12 : 0.08;
           t.rgb *= 1.0 + (h - 0.5) * amp * (0.4 + 0.6 * fade);
-          float bk = (kk < 1.5 ? 1.6 : kk < 5.5 ? 0.9 : 0.5) * fade;
+          float bk = (kk < 1.5 ? 1.6 : kk < 5.5 ? 0.9 : kk < 6.5 ? 0.5 : 0.25) * fade;
           N = normalize(N - (hx * T + hy * Bv) / e * 0.06 * bk);
-          if (kk > 5.5) sparkle = step(0.992, h2(floor(q * 48.0))) * fade;
+          if (kk > 5.5 && kk < 6.5) sparkle = step(0.992, h2(floor(q * 48.0))) * fade;
+          if (kk > 6.5) {   // bevelled edge on each made block: catches the light, slightly worn
+            vec2 fq = fract(q), dq = min(fq, 1.0 - fq); float ed = min(dq.x, dq.y), bev = (1.0 - smoothstep(0.0, 0.05, ed)) * (0.5 + 0.5 * fade);
+            vec2 ev = dq.x < dq.y ? vec2(fq.x < 0.5 ? -1.0 : 1.0, 0.0) : vec2(0.0, fq.y < 0.5 ? -1.0 : 1.0);
+            N = normalize(N + (ev.x * T + ev.y * Bv) * bev * 0.7); t.rgb *= 1.0 - bev * 0.1;
+          }
         } else
         // pixel relief: each texel's brightness acts as a little height map, so surfaces catch the sun
         if (vDepth < 30.0) {
@@ -1929,10 +1937,28 @@ const stateEl = document.getElementById('state'), clockEl = document.getElementB
 const hurtEl = document.getElementById('hurt'), acidEl = document.getElementById('acidfx'), sleepEl = document.getElementById('sleepfx');
 const screens = { start: document.getElementById('startScreen'), craft: document.getElementById('craftScreen'), dead: document.getElementById('deadScreen'), ship: document.getElementById('shipScreen'), end: document.getElementById('endScreen'), home: document.getElementById('homeScreen') };
 
+// rounded boxes: every creature, suit and vehicle part gets softly bevelled edges, so models match the smoother world
+const RBOX_CACHE = new Map();
+function roundBox(w, h, d, k) {
+  const r = Math.min(w, h, d) * k, key = [w, h, d, r].map(v => v.toFixed(3)).join(',');
+  if (RBOX_CACHE.has(key)) return RBOX_CACHE.get(key);
+  const seg = r < 0.02 ? 1 : 3, g = new THREE.BoxGeometry(w, h, d, seg * 2, seg * 2, seg * 2), p = g.attributes.position, n = g.attributes.normal;
+  const ix = w / 2 - r, iy = h / 2 - r, iz = d / 2 - r, v = new THREE.Vector3(), c = new THREE.Vector3();
+  if (seg > 1) for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    // squeeze the grid toward the edges so the flat faces stay flat and the bevel gets the vertices
+    const sq = (a, half, inner) => { const t = a / half; const u = Math.sign(t) * Math.pow(Math.abs(t), 0.35); return Math.abs(u) > inner / half ? u * half : t * inner; };
+    v.set(sq(v.x, w / 2, ix), sq(v.y, h / 2, iy), sq(v.z, d / 2, iz));
+    c.set(Math.max(-ix, Math.min(ix, v.x)), Math.max(-iy, Math.min(iy, v.y)), Math.max(-iz, Math.min(iz, v.z)));
+    const o = v.clone().sub(c); if (o.lengthSq() < 1e-10) { o.fromBufferAttribute(n, i); }
+    o.normalize(); v.copy(c).addScaledVector(o, r); p.setXYZ(i, v.x, v.y, v.z); n.setXYZ(i, o.x, o.y, o.z);
+  }
+  RBOX_CACHE.set(key, g); return g;
+}
 // ---------- The castaway: a small low-poly figure in an EVA suit ----------
 const hero = new THREE.Group(); scene.add(hero);
 const heroMat = c => new THREE.MeshLambertMaterial({ color: c });
-function part(w, h, d, c, x, y, z, parent) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof c === 'number' ? heroMat(c) : c); m.position.set(x, y, z); parent.add(m); return m; }
+function part(w, h, d, c, x, y, z, parent) { const m = new THREE.Mesh(roundBox(w, h, d, 0.2), typeof c === 'number' ? heroMat(c) : c); m.position.set(x, y, z); parent.add(m); return m; }
 function limb(x, y, parent) { const g = new THREE.Group(); g.position.set(x, y, 0); parent.add(g); return g; }
 const SUIT = 0xdfe3ea, TRIM = 0xff7a2f, DARK = 0x3a424e;
 const hipL = limb(0.12, 0.8, hero), hipR = limb(-0.12, 0.8, hero);
@@ -2471,7 +2497,7 @@ const shipParts = {};
   const WHITE = L(0xe8ecf2), PALE = L(0xcfd5de), DARK = L(0x343b47), ORANGE = L(0xff7a2f), STEEL = L(0x8a919e);
   const GLOW = new THREE.MeshBasicMaterial({ color: 0x4ef5c6 }), HOT = new THREE.MeshBasicMaterial({ color: 0xffb060 });
   const GLASS = new THREE.MeshLambertMaterial({ color: 0x7fe0ff, emissive: 0x0a3a4a, transparent: true, opacity: 0.78 });
-  const box = (w, h, d, m, x, y, z, rx = 0, ry = 0, rz = 0, parent) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); if (parent) parent.add(o); return o; };
+  const box = (w, h, d, m, x, y, z, rx = 0, ry = 0, rz = 0, parent) => { const o = new THREE.Mesh(roundBox(w, h, d, 0.12), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); if (parent) parent.add(o); return o; };
   const cyl = (r1, r2, len, m, x, y, z, rx = 0, parent, seg = 14) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, seg), m); o.position.set(x, y, z); o.rotation.x = rx; if (parent) parent.add(o); return o; };
   const grp = (...kids) => { const g = new THREE.Group(); kids.forEach(k => g.add(k)); return g; };
   const add = (key, mesh) => { (shipParts[key] = shipParts[key] || []).push(mesh); shipModel.add(mesh); return mesh; };
@@ -2784,7 +2810,7 @@ function pickBlock() {
 const rovers = [];
 function roverModel() {
   const g = new THREE.Group(), L = c => new THREE.MeshLambertMaterial({ color: c });
-  const box = (w, h, d, c, x, y, z, parent = g) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof c === 'number' ? L(c) : c); m.position.set(x, y, z); parent.add(m); return m; };
+  const box = (w, h, d, c, x, y, z, parent = g) => { const m = new THREE.Mesh(roundBox(w, h, d, 0.15), typeof c === 'number' ? L(c) : c); m.position.set(x, y, z); parent.add(m); return m; };
   box(1.5, 0.32, 2.3, 0xdfe3ea, 0, 0.62, 0);                       // chassis
   box(1.54, 0.1, 2.34, 0xff7a2f, 0, 0.5, 0);                       // orange skirt
   box(1.3, 0.12, 0.5, 0x3a424e, 0, 0.84, -0.95);                   // hood
@@ -2801,7 +2827,7 @@ function roverModel() {
   for (const [x, z] of [[-0.82, -0.75], [0.82, -0.75], [-0.82, 0.75], [0.82, 0.75]]) {
     const w = new THREE.Group(); w.position.set(x, 0.36, z); g.add(w);
     const t = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.3, 10), tyre); t.rotation.z = Math.PI / 2; w.add(t);
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.42), hub); w.add(h);
+    const h = new THREE.Mesh(roundBox(0.32, 0.12, 0.42, 0.2), hub); w.add(h);
     wheels.push(w);
   }
   scene.add(g);
@@ -2810,7 +2836,7 @@ function roverModel() {
 const VEH = { rover: { name: 'Rover', hw: 0.8, h: 1.3, seat: 0.55 }, skiff: { name: 'Hover Skiff', hw: 0.8, h: 0.9, seat: 0.3 }, hopper: { name: 'Skyhopper', hw: 0.9, h: 1.3, seat: 0.42 } };
 function vehMesh(parentScene) {
   const g = new THREE.Group(), L = c => new THREE.MeshLambertMaterial({ color: c });
-  const box = (w, h, d, c, x, y, z, parent = g) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof c === 'number' ? L(c) : c); m.position.set(x, y, z); parent.add(m); return m; };
+  const box = (w, h, d, c, x, y, z, parent = g) => { const m = new THREE.Mesh(roundBox(w, h, d, 0.15), typeof c === 'number' ? L(c) : c); m.position.set(x, y, z); parent.add(m); return m; };
   return { g, L, box };
 }
 function skiffModel() {
@@ -3518,6 +3544,41 @@ const GRASS = (() => {
     dirty() { t = 0; },
   };
 })();
+
+// Models (suit, creatures, vehicles, ship) switch to a physically based material in Fancy and Ultra that shares the world's
+// sun, sky light and shadows and adds a fine surface grain, so everything sits in one look. Fast keeps the simple materials.
+const MODELS = (() => {
+  const CU = chunkMat.uniforms;
+  function stdOf(lam) {
+    if (lam.userData.std) return lam.userData.std;
+    const hex = lam.color.getHex(), l = lam.color.r * 0.3 + lam.color.g * 0.59 + lam.color.b * 0.11;
+    const metal = (Math.abs(lam.color.r - lam.color.b) < 0.08 && l > 0.3 && l < 0.7) ? 0.35 : 0.0;   // grey parts read as metal
+    const m = new THREE.MeshStandardMaterial({ map: lam.map, vertexColors: lam.vertexColors, side: lam.side, alphaTest: lam.alphaTest, roughness: l > 0.75 ? 0.42 : 0.6, metalness: metal });
+    m.color = lam.color; m.emissive = lam.emissive; m.emissiveIntensity = lam.emissiveIntensity;   // shared, so flashes and lamps still work
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, { rShadowMap: CU.shadowMap, rShadowMat: CU.shadowMat, rShadowOn: CU.shadowOn, rTexel: CU.shadowTexel });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRw; varying vec3 vRo;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvRo = position; vRw = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <packing>', `#include <packing>
+        varying vec3 vRw; varying vec3 vRo; uniform sampler2D rShadowMap; uniform mat4 rShadowMat; uniform float rShadowOn; uniform float rTexel;
+        float rh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float rn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(rh(i), rh(i + vec3(1, 0, 0)), f.x), mix(rh(i + vec3(0, 1, 0)), rh(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(rh(i + vec3(0, 0, 1)), rh(i + vec3(1, 0, 1)), f.x), mix(rh(i + vec3(0, 1, 1)), rh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+        float rShadow(vec3 wp) { if (rShadowOn < 0.5) return 1.0; vec3 p = (rShadowMat * vec4(wp, 1.0)).xyz; if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
+          float s = 0.0; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += step(p.z - 0.0015, unpackRGBAToDepth(texture2D(rShadowMap, p.xy + vec2(float(i), float(j)) * rTexel * 1.6))); return s / 9.0; }`)
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.9 + 0.12 * rn(vRo * 14.0) + 0.06 * rn(vRo * 47.0);')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ float rs = rShadow(vRw); reflectedLight.directDiffuse *= rs; reflectedLight.directSpecular *= rs; }');
+    };
+    lam.userData.std = m; return m;
+  }
+  function visit(o) {
+    if (!o.isMesh || o.layers.mask === 8) return;
+    const cur = o.material; if (!cur || Array.isArray(cur)) return;
+    if (gfx === 'fast') { if (o.userData.lam && cur === o.userData.lam.userData.std) o.material = o.userData.lam; return; }
+    if (cur.isMeshLambertMaterial && !cur.transparent) { o.userData.lam = cur; o.material = stdOf(cur); }
+  }
+  return { refresh() { scene.traverse(visit); spaceScene.traverse(visit); } };
+})();
 // ambient particles drifting around you: pollen and fireflies, spores, ash and embers, snowfall
 const MOTES = (() => {
   const N = 700, BOX = 44, seed = new Float32Array(N * 4); for (let i = 0; i < N * 4; i++) seed[i] = rand();
@@ -3669,6 +3730,11 @@ function updateWorld(dt) {
     if (up > -0.03) { lightDirV.copy(sunDirV); U.sunCol.value.setRGB(1.0, 0.93 - low * 0.28, 0.82 - low * 0.45).multiplyScalar(0.62 * sunK); }
     else { lightDirV.copy(sunDirV).negate(); U.sunCol.value.setRGB(0.55, 0.68, 1.0).multiplyScalar(0.17 * moonK); }
     U.sunDir.value.copy(lightDirV); sun.position.copy(lightDirV);
+    if (hqOn) {   // the models' lights follow the world's sun and sky (and lamps and caves near you)
+      sun.color.copy(U.sunCol.value); sun.intensity = GFX.shadows ? 1 : 0.25 + 0.75 * localS;
+      hemi.color.copy(U.ambCol.value).multiplyScalar(0.3 + 0.7 * localS).add(tmpC.copy(U.lampTint.value).multiplyScalar(localB * 0.85)); hemi.groundColor.copy(hemi.color).multiplyScalar(0.5); hemi.intensity = 1;
+      viewHemi.color.copy(hemi.color).multiplyScalar(1.15); viewHemi.intensity = 1;
+    } else { sun.color.setHex(0xfff0e0); hemi.groundColor.setHex(0x5a4a66); }
     U.ambCol.value.copy(U.skyTint.value).multiplyScalar(0.13 + 0.55 * lightLevel);
     U.glowK.value = hqOn ? (GFX.hdr ? 1.45 : 1.15) : 1.1;
     shadowLight = up > -0.03 ? sunK : moonK;
@@ -4511,7 +4577,7 @@ function frame(now) {
   const inSpace = flight.on && flight.space, showArm = cam.first && !launch && !player.dead && !flight.on;
   if (showArm) updateViewModel(dt);
   expo += (expoTarget - expo) * Math.min(1, dt * 0.8); GFX.comp.expo.value = inSpace ? 1.0 : expo;
-  if ((castT -= dt) <= 0) { castT = 1; GFX.sortCasters(); }
+  if ((castT -= dt) <= 0) { castT = 1; GFX.sortCasters(); MODELS.refresh(); }
   const shOn = !inSpace && GFX.shadows && shadowLight > 0.02;
   chunkMat.uniforms.shadowOn.value = shOn ? 1 : 0;
   if (shOn) GFX.renderShadows(flight.on ? flight.pos : player.pos, lightDirV);
