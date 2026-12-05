@@ -301,12 +301,27 @@ let PLANET = 'home'; try { PLANET = localStorage.getItem(PLANET_KEY) || 'home'; 
 if (!PLANET_CFG[PLANET]) PLANET = 'home';
 const PCFG = PLANET_CFG[PLANET];
 const SEA_TOP = PLANET === 'ashfall' ? 9 : Math.ceil(WATER_SURF);   // the flat surface past the edge of the map
-const world = new Uint8Array(W * D * H);
-const idx = (x, y, z) => x + z * W + y * W * D;
+// The world is endless. Terrain is generated in 16x16 chunk columns the first time something looks at them.
+// The 288x288 middle (the area from earlier versions) is generated up front into 'core' so it stays exactly the same.
+const core = new Uint8Array(W * D * H);
+const cidx = (x, y, z) => x + z * W + y * W * D;
+const cget = (x, y, z) => y < 0 ? BASALT : (x < 0 || z < 0 || x >= W || z >= D || y >= H) ? AIR : core[cidx(x, y, z)];
+// a packed key for any block position (used for saved changes, machines and lights)
+const idx = (x, y, z) => ((x + 1048576) * 2097152 + (z + 1048576)) * 64 + y;
+const unidx = k => { const y = k % 64, t = (k - y) / 64, z = t % 2097152; return { x: (t - z) / 2097152 - 1048576, y, z: z - 1048576 }; };
+const CHUNKS = new Map();                   // chunk key -> { b: blocks, sky, blk: light, top: column heights, lit }
+const ckey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+let lastCK = -1, lastC = null;
+function getChunk(cx, cz) {
+  const k = ckey(cx, cz); if (k === lastCK) return lastC;
+  let c = CHUNKS.get(k); if (!c) { c = genChunk(cx, cz); CHUNKS.set(k, c); }
+  lastCK = k; lastC = c; return c;
+}
+const peekChunk = (cx, cz) => CHUNKS.get(ckey(cx, cz));
 function getB(x, y, z) {
   if (y < 0) return BASALT;
-  if (x < 0 || z < 0 || x >= W || z >= D || y >= H) return y < PCFG.edgeY ? PCFG.edgeB : AIR;   // other worlds: solid desert or sea ice past the edge
-  return world[idx(x, y, z)];
+  if (y >= H) return AIR;
+  return getChunk(x >> 4, z >> 4).b[(x & 15) + ((z & 15) << 4) + (y << 8)];
 }
 const solidAt = (x, y, z) => !PASS[getB(Math.floor(x), Math.floor(y), Math.floor(z))];
 
@@ -338,20 +353,20 @@ function ashHeight(x, z) {
   if (m > 0.6) h = Math.max(h, 17 + (m > 0.67 ? 6 : 0) + (m > 0.74 ? 7 : 0) + fbm(x * 0.2, z * 0.2) * 1.5);
   const bas = fbm(x * 0.016 - 30, z * 0.016 + 70); if (bas > 0.66) h = Math.max(8, h - (bas - 0.66) * 60);
   h = 10 + (h - 10) * smoothstep(6, 13, r);                    // a flat landing zone in the middle
-  const mask = 1 - smoothstep(0.78, 0.98, r / (W * 0.5));
-  return Math.min(H - 8, Math.floor(8 + (h - 8) * mask));
+  return Math.min(H - 8, Math.floor(h));
 }
 // Rime: a snowy, rugged island in a frozen sea
 function rimeHeight(x, z) {
   const cx = x - W / 2, cz = z - D / 2, r = Math.hypot(cx, cz);
   const d = r / (W * 0.46) + (fbm(x * 0.06 + 3, z * 0.06) - 0.5) * 0.5;
-  const land = 1 - smoothstep(0.5, 0.95, d);
+  const isles = smoothstep(0.55, 0.68, fbm(x * 0.012 + 31, z * 0.012 - 17)) * smoothstep(150, 190, r);   // more islands far out
+  const land = Math.max(1 - smoothstep(0.5, 0.95, d), isles);
   let h = 4 + land * (5 + fbm(x * 0.05, z * 0.05) * 14 + Math.max(0, fbm(x * 0.02 + 7, z * 0.02) - 0.52) * 70);   // snowy hills and a mountain range
   const lake = fbm(x * 0.03 + 90, z * 0.03 - 40); if (land > 0.7 && lake > 0.67 && h < 20) h = WATER;              // frozen lakes inland
   const k = smoothstep(5, 11, r); h = 11 * (1 - k) + h * k;
   return Math.min(H - 8, Math.floor(h));
 }
-function alienColumn(x, z, h) {
+function alienColumn(x, z, h, put) {
   if (PLANET === 'ashfall') {
     for (let y = 0; y <= h; y++) {
       let b = y === h ? (h >= 16 ? REDROCK : ASHSAND) : y > h - 3 && h < 16 ? ASHSAND : y < 4 ? BASALT : REDROCK;
@@ -361,7 +376,7 @@ function alienColumn(x, z, h) {
         else if (hash3(x + 101, y, z - 57) < 0.05) b = FERRO;
         else if (hash3(x - 33, y, z + 71) < 0.022) b = LUMITE;
       }
-      world[idx(x, y, z)] = b;
+      put(y, b);
     }
   } else {
     const top = Math.max(h, WATER), rocky = h > 19 || (fbm(x * 0.12 + 50, z * 0.12) > 0.7 && h > WATER + 2);
@@ -375,14 +390,14 @@ function alienColumn(x, z, h) {
         else if (hash3(x + 101, y, z - 57) < 0.05) b = FERRO;
         else if (hash3(x - 33, y, z + 71) < 0.03) b = LUMITE;
       }
-      world[idx(x, y, z)] = b;
+      put(y, b);
     }
   }
 }
 // your home world: new islands, rocky peaks and channels all around the original island
 function archHeight(x, z) {
   const c = Math.max(Math.abs(x - W / 2), Math.abs(z - D / 2));
-  const near = smoothstep(56, 74, c), edge = 1 - smoothstep(118, 140, c);
+  const near = smoothstep(56, 74, c), edge = 1;
   const n = fbm(x * 0.022 + 100, z * 0.022 + 50) + (fbm(x * 0.07, z * 0.07) - 0.5) * 0.15;
   const land = smoothstep(0.5, 0.64, n) * near * edge;
   let h = 3 + land * (5 + fbm(x * 0.055 + 20, z * 0.055) * 12);
@@ -412,10 +427,8 @@ function oldHeight(x, z) {
   else if (kd < 9) h += 1;
   return Math.min(H - 8, Math.floor(h));
 }
-const heights = new Int16Array(W * D);
-for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
-  const h = heightAt(x, z); heights[x + z * W] = h;
-  if (PLANET !== 'home') { alienColumn(x, z, h); continue; }
+function fillColumn(x, z, h, put) {
+  if (PLANET !== 'home') { alienColumn(x, z, h, put); return; }
   const old = inOld(x, z), hx = old ? x - OFF : x, hz = old ? z - OFF : z;   // the old island keeps its exact ore layout
   const kd = old ? Math.hypot(hx - CRATER_L.x, hz - CRATER_L.z) : 99;
   const rocky = (fbm(hx * 0.12 + 50, hz * 0.12) > 0.68 && h > WATER + 2) || h > 21 || kd < 6.5;
@@ -427,33 +440,38 @@ for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     if (b === BASALT && y > 1 && hash3(hx, y, hz) < (y < h - 2 ? 0.035 : rocky && kd > 7 ? 0.05 : 0)) b = LUMITE;
     // ferrite (rusty iron ore): the most common ore, in deep basalt and exposed seams
     if (b === BASALT && y > 1 && hash3(hx + 101, y, hz - 57) < (y < h - 2 ? 0.07 : rocky && kd > 7 ? 0.06 : 0)) b = FERRO;
-    world[idx(x, y, z)] = b;
+    put(y, b);
   }
 }
-const setRaw = (x, y, z, b) => { if (x >= 0 && z >= 0 && x < W && z < D && y >= 0 && y < H) world[idx(x, y, z)] = b; };
+const heights = new Int16Array(W * D);
+for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+  const h = heightAt(x, z); heights[x + z * W] = h;
+  fillColumn(x, z, h, (y, b) => (core[cidx(x, y, z)] = b));
+}
+const setRaw = (x, y, z, b) => { if (x >= 0 && z >= 0 && x < W && z < D && y >= 0 && y < H) core[cidx(x, y, z)] = b; };
 function plantTree(x, z) {
   const h = heights[x + z * W]; const th = 4 + Math.floor(rng() * 3);
   for (let y = 1; y <= th; y++) setRaw(x, h + y, z, STALK);
   const top = h + th;
   for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
     if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
-    if (getB(x + dx, top + 1, z + dz) === AIR) setRaw(x + dx, top + 1, z + dz, CAP);
-    if ((Math.abs(dx) === 2 || Math.abs(dz) === 2) && getB(x + dx, top, z + dz) === AIR && rng() < 0.5) setRaw(x + dx, top, z + dz, CAP);
+    if (cget(x + dx, top + 1, z + dz) === AIR) setRaw(x + dx, top + 1, z + dz, CAP);
+    if ((Math.abs(dx) === 2 || Math.abs(dz) === 2) && cget(x + dx, top, z + dz) === AIR && rng() < 0.5) setRaw(x + dx, top, z + dz, CAP);
   }
   setRaw(x, top + 2, z, CAP);
 }
 for (let i = 0; i < 80; i++) {
   const x = OFF + 4 + Math.floor(rng() * (OLD - 8)), z = OFF + 4 + Math.floor(rng() * (OLD - 8));
   const h = heights[x + z * W];
-  if (getB(x, h, z) !== MOSS || h > 20) continue;
+  if (cget(x, h, z) !== MOSS || h > 20) continue;
   if (Math.hypot(x - CRATER.x, z - CRATER.z) < 10) continue;
   const th = 4 + Math.floor(rng() * 3);
   for (let y = 1; y <= th; y++) setRaw(x, h + y, z, STALK);
   const top = h + th;
   for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
     if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
-    if (getB(x + dx, top + 1, z + dz) === AIR) setRaw(x + dx, top + 1, z + dz, CAP);
-    if ((Math.abs(dx) === 2 || Math.abs(dz) === 2) && getB(x + dx, top, z + dz) === AIR && rng() < 0.5) setRaw(x + dx, top, z + dz, CAP);
+    if (cget(x + dx, top + 1, z + dz) === AIR) setRaw(x + dx, top + 1, z + dz, CAP);
+    if ((Math.abs(dx) === 2 || Math.abs(dz) === 2) && cget(x + dx, top, z + dz) === AIR && rng() < 0.5) setRaw(x + dx, top, z + dz, CAP);
   }
   setRaw(x, top + 2, z, CAP);
 }
@@ -465,7 +483,7 @@ function crystalCluster(x, z, tall) {
 for (let i = 0; i < (PLANET === 'home' ? 26 : 26 * 9); i++) {
   const x = PLANET === 'home' ? OFF + 4 + Math.floor(rng() * (OLD - 8)) : 4 + Math.floor(rng() * (W - 8)), z = PLANET === 'home' ? OFF + 4 + Math.floor(rng() * (OLD - 8)) : 4 + Math.floor(rng() * (D - 8));
   const h = heights[x + z * W];
-  if (h <= WATER + 1 || getB(x, h + 1, z) !== AIR || Math.hypot(x - CRATER.x, z - CRATER.z) < 9) continue;
+  if (h <= WATER + 1 || cget(x, h + 1, z) !== AIR || Math.hypot(x - CRATER.x, z - CRATER.z) < 9) continue;
   crystalCluster(x, z, rng() < 0.5);
 }
 const spireTop = heights[SPIRE.x + SPIRE.z * W];
@@ -473,8 +491,8 @@ if (PLANET === 'home') { setRaw(SPIRE.x, spireTop + 1, SPIRE.z, CRYSTAL); setRaw
 // other worlds: dry stalks (some with a glowcap) and, on Rime, spikes of ice
 if (PLANET !== 'home') for (let i = 0; i < (PLANET === 'rime' ? 420 : 360); i++) {
   const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8)), h = heights[x + z * W];
-  const ground = getB(x, h, z);
-  if ((ground !== ASHSAND && ground !== SNOW) || getB(x, h + 1, z) !== AIR || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 9) continue;
+  const ground = cget(x, h, z);
+  if ((ground !== ASHSAND && ground !== SNOW) || cget(x, h + 1, z) !== AIR || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 9) continue;
   if (PLANET === 'rime' && i % 3 === 0) { const t = 3 + Math.floor(rng() * 5); for (let y = 1; y <= t; y++) setRaw(x, h + y, z, ICE); continue; }
   const t = 3 + Math.floor(rng() * 3); for (let y = 1; y <= t; y++) setRaw(x, h + y, z, STALK);
   if (rng() < 0.6) { setRaw(x, h + t + 1, z, CAP); for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (rng() < 0.6) setRaw(x + dx, h + t, z + dz, CAP); }
@@ -497,53 +515,111 @@ if (PLANET === 'home') {
     if (Math.abs(x - POD.x) <= 1 && Math.abs(z - POD.z) <= 1) continue;
     if (Math.hypot(x + 0.5 - SPAWN.x, z + 0.5 - SPAWN.z) < 1.5) continue;
     const hh = heights[x + z * W];
-    if (getB(x, hh + 1, z) === AIR) setRaw(x, hh + 1, z, rng() < 0.2 ? PANEL : HULL);
+    if (cget(x, hh + 1, z) === AIR) setRaw(x, hh + 1, z, rng() < 0.2 ? PANEL : HULL);
   }
 }
 if (PLANET === 'home') {
   for (let i = 0; i < 900; i++) {
     const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8)), h = heights[x + z * W];
-    if (inOld(x - 2, z - 2) || inOld(x + 2, z + 2) || getB(x, h, z) !== MOSS || h > 20 || getB(x, h + 1, z) !== AIR) continue;
+    if (inOld(x - 2, z - 2) || inOld(x + 2, z + 2) || cget(x, h, z) !== MOSS || h > 20 || cget(x, h + 1, z) !== AIR) continue;
     plantTree(x, z);
   }
   for (let i = 0; i < 260; i++) {
     const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8)), h = heights[x + z * W];
-    if (inOld(x, z) || h <= WATER + 1 || getB(x, h + 1, z) !== AIR) continue;
+    if (inOld(x, z) || h <= WATER + 1 || cget(x, h + 1, z) !== AIR) continue;
     crystalCluster(x, z, rng() < 0.5);
   }
+}
+// ---- chunks outside the core: same terrain functions, with trees, crystals and plants placed by hashing so any chunk can be made on its own
+const surfaceOf = (x, z, h) => { let b = AIR; fillColumn(x, z, h, (y, bb) => { if (y === Math.max(h, PLANET === 'rime' ? WATER : 0)) b = bb; }); return b; };
+function genChunk(cx, cz) {
+  const c = { b: new Uint8Array(CH * CH * H), sky: new Uint8Array(CH * CH * H), blk: new Uint8Array(CH * CH * H), top: new Int16Array(CH * CH).fill(-1), lit: false };
+  const x0 = cx * CH, z0 = cz * CH;
+  if (x0 >= 0 && z0 >= 0 && x0 + CH <= W && z0 + CH <= D) {
+    for (let y = 0; y < H; y++) for (let lz = 0; lz < CH; lz++) { const src = cidx(x0, y, z0 + lz), dst = (lz << 4) + (y << 8); c.b.set(core.subarray(src, src + CH), dst); }
+  } else {
+    const hs = new Int16Array(36 * 36);   // heights with a 10-block margin for neighbouring trees
+    for (let lz = 0; lz < CH; lz++) for (let lx = 0; lx < CH; lx++) {
+      const x = x0 + lx, z = z0 + lz, h = heightAt(x, z);
+      fillColumn(x, z, h, (y, b) => { if (y >= 0 && y < H) c.b[lx + (lz << 4) + (y << 8)] = b; });
+    }
+    const put = (x, y, z, b, onlyAir) => { const lx = x - x0, lz = z - z0; if (lx < 0 || lz < 0 || lx >= CH || lz >= CH || y < 0 || y >= H) return; const i = lx + (lz << 4) + (y << 8); if (!onlyAir || c.b[i] === AIR) c.b[i] = b; };
+    const inCore = (x, z) => x >= 0 && z >= 0 && x < W && z < D;
+    for (let z = z0 - 3; z < z0 + CH + 3; z++) for (let x = x0 - 3; x < x0 + CH + 3; x++) {
+      if (inCore(x, z)) continue;
+      const r = hash2(x * 7 + 11, z * 13 - 5);
+      if (r > 0.012) continue;
+      const h = heightAt(x, z), g = surfaceOf(x, z, h), r2 = hash2(x - 77, z + 31);
+      if (PLANET === 'home') {
+        if (g === MOSS && h <= 20 && r < 0.0045) {          // a glowcap tree
+          const th = 4 + Math.floor(r2 * 3), top = h + th;
+          for (let y = 1; y <= th; y++) put(x, h + y, z, STALK);
+          for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+            if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+            put(x + dx, top + 1, z + dz, CAP, true);
+            if ((Math.abs(dx) === 2 || Math.abs(dz) === 2) && hash2(x + dx * 3, z + dz * 5) < 0.5) put(x + dx, top, z + dz, CAP, true);
+          }
+          put(x, top + 2, z, CAP);
+        } else if (h > WATER + 1 && r > 0.009) {             // a skyglass cluster
+          put(x, h + 1, z, CRYSTAL, true); if (r2 < 0.5) put(x, h + 2, z, CRYSTAL, true);
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (hash2(x + dx * 9, z + dz * 9) < 0.4 && heightAt(x + dx, z + dz) === h) put(x + dx, h + 1, z + dz, CRYSTAL, true);
+        }
+      } else {
+        if (r > 0.0075) { if (h > WATER + 1) { put(x, h + 1, z, CRYSTAL, true); if (r2 < 0.5) put(x, h + 2, z, CRYSTAL, true); } continue; }
+        if (g !== ASHSAND && g !== SNOW) continue;
+        if (PLANET === 'rime' && r2 < 0.33) { const t = 3 + Math.floor(hash2(x + 5, z - 5) * 5); for (let y = 1; y <= t; y++) put(x, h + y, z, ICE); continue; }
+        const t = 3 + Math.floor(r2 * 3); for (let y = 1; y <= t; y++) put(x, h + y, z, STALK);
+        if (hash2(x + 3, z + 9) < 0.6) { put(x, h + t + 1, z, CAP, true); for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (hash2(x + dx * 7, z + dz * 3) < 0.6) put(x + dx, h + t, z + dz, CAP, true); }
+      }
+    }
+  }
+  // your own changes to this chunk
+  const ch = chunkChanges.get(ckey(cx, cz)); if (ch) for (const [li, b] of ch) c.b[li] = b;
+  return c;
 }
 const groundY = (x, z) => { let y = H - 1; while (y > 0 && getB(Math.floor(x), y - 1, Math.floor(z)) === AIR) y--; return y + 0.01; };
 
 // ---------- Saved game ----------
 let CREATIVE = false; try { CREATIVE = localStorage.getItem('fnts-mode') === 'creative'; } catch (e) {}
 const SAVE_KEY = CREATIVE ? 'fnts-save-creative' : 'fnts-save-v1';   // each mode keeps its own world
-const changes = new Map();   // world index -> block, everything the player changed
+const changes = new Map();   // packed position -> block, everything the player changed
+const chunkChanges = new Map();   // chunk key -> Map(local index -> block), applied whenever that chunk is generated
+function recordChange(k, b) {
+  changes.set(k, b);
+  const p = unidx(k), ck = ckey(p.x >> 4, p.z >> 4), li = (p.x & 15) + ((p.z & 15) << 4) + (p.y << 8);
+  let m = chunkChanges.get(ck); if (!m) chunkChanges.set(ck, (m = new Map())); m.set(li, b);
+}
 let saved = null;
 try { const raw = localStorage.getItem(SAVE_KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
 const LOCAL_KEY = SAVE_KEY + '@' + PLANET;
+// saves from the 96x96 map (no wv) and from the 288x288 map (wv 2) are converted to the endless world (wv 3)
 function migrateSmallMap(o, isHome) {
-  const mi = i => idx(i % OLD + OFF, Math.floor(i / (OLD * OLD)), Math.floor(i / OLD) % OLD + OFF);
+  if (o.wv >= 3) return;
+  const small = !(o.wv >= 2);
+  const mi = small ? (i => idx(i % OLD + OFF, Math.floor(i / (OLD * OLD)), Math.floor(i / OLD) % OLD + OFF)) : (i => idx(i % 288, Math.floor(i / (288 * 288)), Math.floor(i / 288) % 288));
   if (o.changes) o.changes = o.changes.map(([i, b]) => [mi(i), b]);
   if (o.machines) o.machines = o.machines.map(([i, st]) => [mi(i), st]);
-  if (o.pos) { o.pos[0] += OFF; o.pos[2] += OFF; }
-  if (o.spawn) { o.spawn.x += OFF; o.spawn.z += OFF; }
-  if (o.rovers) o.rovers.forEach(r => { r[0] += OFF; r[2] += OFF; });
-  const at = isHome ? o.ship && o.ship.at : o.at; if (at) { at.x += OFF; at.z += OFF; }
+  if (small) {
+    if (o.pos) { o.pos[0] += OFF; o.pos[2] += OFF; }
+    if (o.spawn) { o.spawn.x += OFF; o.spawn.z += OFF; }
+    if (o.rovers) o.rovers.forEach(r => { r[0] += OFF; r[2] += OFF; });
+    const at = isHome ? o.ship && o.ship.at : o.at; if (at) { at.x += OFF; at.z += OFF; }
+  }
   if (isHome && o.ship && o.ship.pad != null) o.ship.pad = mi(o.ship.pad);
-  o.wv = 2;
+  o.wv = 3;
 }
-if (saved && PLANET === 'home' && saved.wv !== 2) migrateSmallMap(saved, true);
+if (saved && PLANET === 'home') migrateSmallMap(saved, true);
 if (saved && PLANET !== 'home') {
   let loc = null; try { loc = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (e) {}
-  loc = loc || {}; if (loc.changes && loc.wv !== 2) migrateSmallMap(loc, false);
+  loc = loc || {}; if (loc.changes) migrateSmallMap(loc, false);
   saved.changes = loc.changes || []; saved.machines = loc.machines || []; saved.rovers = loc.rovers || []; saved.pos = loc.pos || null; saved.spawn = loc.spawn || null;
   saved.ship = Object.assign({}, saved.ship, { pad: null, at: loc.at || null });
 }
-if (saved && Array.isArray(saved.changes)) for (const [i, b] of saved.changes) { world[i] = b; changes.set(i, b); }
+if (saved && Array.isArray(saved.changes)) for (const [i, b] of saved.changes) recordChange(i, b);
 
 // light-giving blocks, kept as a map so Duskmites and the renderer can find them quickly
 const lightBlocks = new Map();
-for (let i = 0; i < world.length; i++) if (LIGHTS.has(world[i])) { const x = i % W, z = Math.floor(i / W) % D, y = Math.floor(i / (W * D)); lightBlocks.set(i, { x, y, z, b: world[i] }); }
+for (const [i, b] of changes) if (LIGHTS.has(b)) { const p = unidx(i); lightBlocks.set(i, { x: p.x, y: p.y, z: p.z, b }); }
 
 // ---------- Rendering setup ----------
 const canvas = document.getElementById('game');
@@ -629,11 +705,10 @@ for (let i = 0; i < RAIN_N; i++) { const x = (rand() - 0.5) * 50, y = rand() * 3
 rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
 const rainY = new Float32Array(RAIN_N); for (let i = 0; i < RAIN_N; i++) rainY[i] = rainPos[i * 6 + 1];
 // height of the highest block in each column (cached, cleared when a block in that column changes)
-const colTopCache = new Int16Array(W * D).fill(-1);
+
 function colTop(x, z) {
-  if (x < 0 || z < 0 || x >= W || z >= D) return 0;
-  const k = x + z * W; let t = colTopCache[k];
-  if (t < 0) { t = 0; for (let y = H - 1; y >= 0; y--) if (world[idx(x, y, z)] !== AIR) { t = y + 1; break; } colTopCache[k] = t; }
+  const c = getChunk(x >> 4, z >> 4), k = (x & 15) + ((z & 15) << 4); let t = c.top[k];
+  if (t < 0) { t = 0; for (let y = H - 1; y >= 0; y--) if (c.b[k + (y << 8)] !== AIR) { t = y + 1; break; } c.top[k] = t; }
   return t;
 }
 const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: PCFG.rain, transparent: true, opacity: 0.0, fog: false, depthWrite: false }));
@@ -759,52 +834,63 @@ function faceUV(f, c, ti) {
 }
 
 // ---------- Block light: sunlight from above plus light from lamps, fires and glowing blocks (0-15, like the classic block games) ----------
-const skyL = new Uint8Array(W * D * H), blkL = new Uint8Array(W * D * H);
-const EMIT = { [STRIP]: 15, [LAMP]: 15, [FIRE]: 14, [FURNACE]: 13, [GEN]: 13, [CRYSTAL]: 7, [CAP]: 6, [LUMITE]: 5 };
-const NB = [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]];
-function spread(q, L, bx0, bz0, bx1, bz1) {
-  for (let h = 0; h < q.length; h++) {
-    const i = q[h], v = L[i]; if (v <= 1) continue;
-    const x = i % W, z = Math.floor(i / W) % D, y = Math.floor(i / (W * D)), nv = v - 1;
-    for (let k = 0; k < 6; k++) {
-      const nx = x + NB[k][0], ny = y + NB[k][1], nz = z + NB[k][2];
-      if (nx < 0 || nz < 0 || ny < 0 || nx >= W || nz >= D || ny >= H) continue;
-      const j = nx + nz * W + ny * W * D;
-      if (!SEE[world[j]] || L[j] >= nv) continue;
-      L[j] = nv; q.push(j);
-      if (nx < bx0 || nx > bx1 || nz < bz0 || nz > bz1) markLight(nx, nz);
-    }
-  }
-}
+const EMIT = { [STRIP]: 15, [LAMP]: 15, [FIRE]: 14, [FURNACE]: 13, [GEN]: 13, [CRYSTAL]: 7, [CAP]: 6, [LUMITE]: 5, [SOLARITE]: 6, [CRYOLITE]: 6 };
 let markLight = () => {};
-// recompute light for full-height columns x0..x1, z0..z1; any cell whose light changes marks its chunk for a rebuild
-function relight(x0, z0, x1, z1) {
-  x0 = Math.max(0, x0); z0 = Math.max(0, z0); x1 = Math.min(W - 1, x1); z1 = Math.min(D - 1, z1);
-  const bw = x1 - x0 + 1, bd = z1 - z0 + 1, old = new Uint16Array(bw * bd * H), qs = [], qb = [];
+// Recompute light for columns x0..x1, z0..z1. It works in a box 15 blocks wider, seeded from the light already
+// around it, then writes back every cell that changed and marks those chunks for a rebuild.
+function relight(x0, z0, x1, z1, M = 15) {
+  let ringChanged = false; const bx0 = x0 - M, bz0 = z0 - M, bw = x1 - x0 + 1 + 2 * M, bd = z1 - z0 + 1 + 2 * M, A = bw * bd, N = A * H;
+  if (!relight.pool || relight.pool.n < N) relight.pool = { n: N, B: new Uint8Array(N), S: new Uint8Array(N), E: new Uint8Array(N), oS: new Uint8Array(N), oE: new Uint8Array(N), hit: new Uint8Array(N) };
+  const P = relight.pool, B = P.B, S = P.S, E = P.E, oS = P.oS, oE = P.oE;
+  const cx0 = bx0 >> 4, cx1 = (bx0 + bw - 1) >> 4, cz0 = bz0 >> 4, cz1 = (bz0 + bd - 1) >> 4;
+  for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+    const c = getChunk(cx, cz), xa = Math.max(bx0, cx * 16), xb = Math.min(bx0 + bw - 1, cx * 16 + 15), za = Math.max(bz0, cz * 16), zb = Math.min(bz0 + bd - 1, cz * 16 + 15);
+    for (let y = 0; y < H; y++) for (let z = za; z <= zb; z++) { let L = (xa - bx0) + (z - bz0) * bw + y * A, li = (xa & 15) + ((z & 15) << 4) + (y << 8); for (let x = xa; x <= xb; x++, L++, li++) { B[L] = c.b[li]; S[L] = c.sky[li]; E[L] = c.blk[li]; } }
+  }
+  oS.set(S.subarray(0, N)); oE.set(E.subarray(0, N)); const qs = [], qb = [];
+  // open sky above the highest block nearby can't light anything new, so only cells below that get spread
+  let hmax = 0;
+  for (let z = z0 - 1; z <= z1 + 1; z++) for (let x = x0 - 1; x <= x1 + 1; x++) { const base = (x - bx0) + (z - bz0) * bw; for (let y = H - 1; y > hmax; y--) if (!SEE[B[base + y * A]]) { hmax = y; break; } }
+  const ytop = Math.min(H - 1, hmax + 1);
   for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-    let lv = 15;
-    for (let y = H - 1; y >= 0; y--) {
-      const i = idx(x, y, z), b = world[i];
-      old[(x - x0) + (z - z0) * bw + y * bw * bd] = skyL[i] | (blkL[i] << 8);
-      if (!SEE[b]) lv = 0;
-      skyL[i] = lv; if (lv) qs.push(i);
-      const e = EMIT[b] || 0; blkL[i] = e; if (e) qb.push(i);
+    let lv = 15; const base = (x - bx0) + (z - bz0) * bw;
+    for (let y = H - 1; y >= 0; y--) { const L = base + y * A, b = B[L]; if (!SEE[b]) lv = 0; S[L] = lv; if (lv && y <= ytop) qs.push(L); const e = EMIT[b] || 0; E[L] = e; if (e) qb.push(L); }
+  }
+  const seedCol = (x, z) => { const base = (x - bx0) + (z - bz0) * bw; for (let y = 0; y < H; y++) { const L = base + y * A; if (SEE[B[L]]) { if (S[L] > 1 && y <= ytop) qs.push(L); if (E[L] > 1) qb.push(L); } } };
+  for (let x = x0 - 1; x <= x1 + 1; x++) { seedCol(x, z0 - 1); seedCol(x, z1 + 1); }
+  for (let z = z0; z <= z1; z++) { seedCol(x0 - 1, z); seedCol(x1 + 1, z); }
+  const spread = (q, Lt) => {
+    for (let h = 0; h < q.length; h++) {
+      const i = q[h], v = Lt[i]; if (v <= 1) continue;
+      const x = i % bw, z = ((i - x) / bw) % bd, y = (i - x - z * bw) / A, nv = v - 1;
+      if (x > 0 && SEE[B[i - 1]] && Lt[i - 1] < nv) { Lt[i - 1] = nv; q.push(i - 1); }
+      if (x < bw - 1 && SEE[B[i + 1]] && Lt[i + 1] < nv) { Lt[i + 1] = nv; q.push(i + 1); }
+      if (z > 0 && SEE[B[i - bw]] && Lt[i - bw] < nv) { Lt[i - bw] = nv; q.push(i - bw); }
+      if (z < bd - 1 && SEE[B[i + bw]] && Lt[i + bw] < nv) { Lt[i + bw] = nv; q.push(i + bw); }
+      if (y > 0 && SEE[B[i - A]] && Lt[i - A] < nv) { Lt[i - A] = nv; q.push(i - A); }
+      if (y < H - 1 && SEE[B[i + A]] && Lt[i + A] < nv) { Lt[i + A] = nv; q.push(i + A); }
     }
+  };
+  spread(qs, S); spread(qb, E);
+  const hitCol = P.hit; hitCol.fill(0, 0, A);
+  for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+    const c = getChunk(cx, cz), xa = Math.max(bx0, cx * 16), xb = Math.min(bx0 + bw - 1, cx * 16 + 15), za = Math.max(bz0, cz * 16), zb = Math.min(bz0 + bd - 1, cz * 16 + 15);
+    for (let y = 0; y < H; y++) for (let z = za; z <= zb; z++) { let L = (xa - bx0) + (z - bz0) * bw + y * A, li = (xa & 15) + ((z & 15) << 4) + (y << 8); for (let x = xa; x <= xb; x++, L++, li++) if (S[L] !== oS[L] || E[L] !== oE[L]) { c.sky[li] = S[L]; c.blk[li] = E[L]; hitCol[L % A] = 1; if (c.lit && (x < x0 || x > x1 || z < z0 || z > z1)) ringChanged = true; } }
   }
-  const seed = (x, z) => { if (x < 0 || z < 0 || x >= W || z >= D) return; for (let y = 0; y < H; y++) { const i = idx(x, y, z); if (SEE[world[i]]) { if (skyL[i] > 1) qs.push(i); if (blkL[i] > 1) qb.push(i); } } };
-  for (let x = x0 - 1; x <= x1 + 1; x++) { seed(x, z0 - 1); seed(x, z1 + 1); }
-  for (let z = z0; z <= z1; z++) { seed(x0 - 1, z); seed(x1 + 1, z); }
-  spread(qs, skyL, x0, z0, x1, z1); spread(qb, blkL, x0, z0, x1, z1);
-  for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) for (let y = 0; y < H; y++) {
-    const i = idx(x, y, z);
-    if (old[(x - x0) + (z - z0) * bw + y * bw * bd] !== (skyL[i] | (blkL[i] << 8))) { markLight(x, z); break; }
-  }
+  for (let k = 0; k < A; k++) if (hitCol[k]) markLight(bx0 + (k % bw), bz0 + Math.floor(k / bw));
+  return ringChanged;
 }
-relight(0, 0, W - 1, D - 1);
+// a new chunk is first lit in a tight box; only if its light spills into an already-lit neighbour (caves, overhangs) does it redo the wide pass
+function lightChunk(cx, cz) {
+  const c = getChunk(cx, cz); if (c.lit) return;
+  const x0 = cx * CH, z0 = cz * CH;
+  if (relight(x0, z0, x0 + CH - 1, z0 + CH - 1, 1)) relight(x0, z0, x0 + CH - 1, z0 + CH - 1, 15);
+  c.lit = true;
+}
 
 // ---------- Chunk meshing: textured faces with smooth lighting and ambient occlusion ----------
 const isOpaque = (x, y, z) => !SEE[getB(x, y, z)];
-const lightAt = (L, x, y, z, outside) => (x < 0 || z < 0 || x >= W || z >= D || y >= H) ? outside : y < 0 ? 0 : L[x + z * W + y * W * D];
+const lightAt = (L, x, y, z, outside) => { if (y >= H) return outside; if (y < 0) return 0; const c = peekChunk(x >> 4, z >> 4); if (!c) return outside; return (L ? c.blk : c.sky)[(x & 15) + ((z & 15) << 4) + (y << 8)]; };
 const chunkMat = new THREE.ShaderMaterial({
   uniforms: {
     map: { value: atlasTex }, sun: { value: 1 }, skyTint: { value: new THREE.Color(1, 1, 1) }, lampTint: { value: new THREE.Color(1.0, 0.84, 0.62) },
@@ -834,7 +920,7 @@ const chunkMat = new THREE.ShaderMaterial({
 });
 const chunks = new Map();
 const dirty = new Set();
-function markChunk(x, z) { for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const cx = Math.floor((x + dx) / CH), cz = Math.floor((z + dz) / CH); if (cx >= 0 && cz >= 0 && cx < W / CH && cz < D / CH) dirty.add(cx + ',' + cz); } }
+function markChunk(x, z) { for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const cx = Math.floor((x + dx) / CH), cz = Math.floor((z + dz) / CH); dirty.add(cx + ',' + cz); } }
 markLight = markChunk;
 function buildChunk(cx, cz) {
   const pos = [], uv = [], ao = [], lit = [], ind = [];
@@ -861,10 +947,10 @@ function buildChunk(cx, cz) {
         const a = (s1 && s2) ? 0 : 3 - (s1 + s2 + cc);
         av[ci] = a; ao.push(f.shade * jitter * (0.5 + a * 0.1667));
         // smooth light: average the open cells touching this corner
-        let sk = lightAt(skyL, nx, ny, nz, 15), bl = lightAt(blkL, nx, ny, nz, 0), n = 1;
-        if (!s1) { sk += lightAt(skyL, nx + o1[0], ny + o1[1], nz + o1[2], 15); bl += lightAt(blkL, nx + o1[0], ny + o1[1], nz + o1[2], 0); n++; }
-        if (!s2) { sk += lightAt(skyL, nx + o2[0], ny + o2[1], nz + o2[2], 15); bl += lightAt(blkL, nx + o2[0], ny + o2[1], nz + o2[2], 0); n++; }
-        if (!cc && !(s1 && s2)) { sk += lightAt(skyL, nx + o1[0] + o2[0], ny + o1[1] + o2[1], nz + o1[2] + o2[2], 15); bl += lightAt(blkL, nx + o1[0] + o2[0], ny + o1[1] + o2[1], nz + o1[2] + o2[2], 0); n++; }
+        let sk = lightAt(0, nx, ny, nz, 15), bl = lightAt(1, nx, ny, nz, 0), n = 1;
+        if (!s1) { sk += lightAt(0, nx + o1[0], ny + o1[1], nz + o1[2], 15); bl += lightAt(1, nx + o1[0], ny + o1[1], nz + o1[2], 0); n++; }
+        if (!s2) { sk += lightAt(0, nx + o2[0], ny + o2[1], nz + o2[2], 15); bl += lightAt(1, nx + o2[0], ny + o2[1], nz + o2[2], 0); n++; }
+        if (!cc && !(s1 && s2)) { sk += lightAt(0, nx + o1[0] + o2[0], ny + o1[1] + o2[1], nz + o1[2] + o2[2], 15); bl += lightAt(1, nx + o1[0] + o2[0], ny + o1[1] + o2[1], nz + o1[2] + o2[2], 0); n++; }
         lit.push(sk / n / 15, bl / n / 15); sv[ci] = sk / n;
       });
       // flip the quad's diagonal so ambient occlusion shades evenly
@@ -886,24 +972,35 @@ function buildChunk(cx, cz) {
 }
 // the world is big, so chunks are built nearest-first around you a few at a time, and far ones are hidden
 const built = new Set();
+let viewR = 140, unloadT = 0;
 function streamChunks(budgetMs, maxR) {
   const fx = flight && flight.on, px = fx ? flight.pos.x : player.pos.x, pz = fx ? flight.pos.z : player.pos.z;
-  const R = Math.min(maxR || 360, scene.fog.far + 20);
+  const R = viewR = Math.min(maxR || 400, IS_TOUCH ? 150 : 200, scene.fog.far + 20);
   for (const m of chunks.values()) { const c = m.userData.c; m.visible = Math.hypot(c[0] * CH + 8 - px, c[1] * CH + 8 - pz) < R + 12; }
   const t0 = performance.now(), rc = Math.ceil(R / CH) + 1, c0x = Math.floor(px / CH), c0z = Math.floor(pz / CH), list = [];
   for (let dz = -rc; dz <= rc; dz++) for (let dx = -rc; dx <= rc; dx++) {
-    const cx = c0x + dx, cz = c0z + dz; if (cx < 0 || cz < 0 || cx >= W / CH || cz >= D / CH || built.has(cx + ',' + cz)) continue;
+    const cx = c0x + dx, cz = c0z + dz; if (built.has(cx + ',' + cz)) continue;
     const d = Math.hypot(cx * CH + 8 - px, cz * CH + 8 - pz); if (d < R + 12) list.push([d, cx, cz]);
   }
   list.sort((a, b) => a[0] - b[0]);
-  for (const [, cx, cz] of list) { buildChunk(cx, cz); if (performance.now() - t0 > budgetMs) break; }
+  outer: for (const [, cx, cz] of list) {
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { lightChunk(cx + dx, cz + dz); if (performance.now() - t0 > budgetMs) break outer; }
+    buildChunk(cx, cz); dirty.delete(cx + ',' + cz);
+    if (performance.now() - t0 > budgetMs) break;
+  }
+  // forget chunks far behind you (your changes are kept and come back when you return)
+  if ((unloadT += 1) > 90) {
+    unloadT = 0; const far = R + 96;
+    for (const [k, m] of chunks) { const c = m.userData.c; if (Math.hypot(c[0] * CH + 8 - px, c[1] * CH + 8 - pz) > far) { scene.remove(m); m.geometry.dispose(); chunks.delete(k); built.delete(k); dirty.delete(k); } }
+    for (const k of CHUNKS.keys()) { const cx = Math.floor(k / 65536) - 32768, cz = (k % 65536) - 32768; if (Math.hypot(cx * CH + 8 - px, cz * CH + 8 - pz) > far + 32) { CHUNKS.delete(k); if (k === lastCK) { lastCK = -1; lastC = null; } } }
+  }
 }
 dirty.clear();
 function setBlock(x, y, z, b) {
-  if (x < 0 || z < 0 || x >= W || z >= D || y < 0 || y >= H) return;
-  const i = idx(x, y, z);
-  const prev = world[i];
-  world[i] = b; changes.set(i, b); colTopCache[x + z * W] = -1;
+  if (y < 0 || y >= H) return;
+  const i = idx(x, y, z), c = getChunk(x >> 4, z >> 4), li = (x & 15) + ((z & 15) << 4) + (y << 8);
+  const prev = c.b[li];
+  c.b[li] = b; recordChange(i, b); c.top[(x & 15) + ((z & 15) << 4)] = -1;
   if (LIGHTS.has(b)) lightBlocks.set(i, { x, y, z, b }); else lightBlocks.delete(i);
   if (MACHINES.has(prev) && prev !== b) unregisterMachine(i);
   if (MACHINES.has(b)) registerMachine(i, x, y, z, b);
@@ -1514,7 +1611,6 @@ function moveEntity(e, dt) {
     const vy = e.vel.y;
     if (moveAxis(e, 'y', vy * sdt)) { if (vy < 0) landed = Math.min(landed, vy); e.vel.y = 0; }
   }
-  e.pos.x = Math.min(W - 0.5, Math.max(0.5, e.pos.x)); e.pos.z = Math.min(D - 0.5, Math.max(0.5, e.pos.z));
   e.grounded = collides(e.pos.x, e.pos.y - 0.05, e.pos.z, e.hw, 0.05);
   return landed;
 }
@@ -1548,7 +1644,7 @@ function save() {
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
-      rovers: rovers.map(r => [r.pos.x, r.pos.y, r.pos.z, r.yaw, r.fuel, r.kind]), at: ship.at, wv: 2,
+      rovers: rovers.map(r => [r.pos.x, r.pos.y, r.pos.z, r.yaw, r.fuel, r.kind]), at: ship.at, wv: 3,
     };
     const shipG = { installed: ship.installed, launched: ship.launched, fuel: ship.fuel };
     if (PLANET === 'home') localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(glob, local, { ship: Object.assign(shipG, { pad: ship.pad, at: ship.at }) })));
@@ -1773,7 +1869,6 @@ function landSpot(minD, maxD, avoidLight) {
   for (let i = 0; i < 60; i++) {
     const a = rand() * Math.PI * 2, r = minD + rand() * (maxD - minD);
     const x = player.pos.x + Math.cos(a) * r, z = player.pos.z + Math.sin(a) * r;
-    if (x < 3 || z < 3 || x > W - 3 || z > D - 3) continue;
     const y = groundY(x, z);
     if (y <= WATER + 1.5 || y > 26) continue;
     const pos = new THREE.Vector3(x, y, z);
@@ -1960,7 +2055,7 @@ function unregisterMachine(i) {
     updateShipModel();
   }
 }
-for (let i = 0; i < world.length; i++) if (MACHINES.has(world[i])) registerMachine(i, i % W, Math.floor(i / (W * D)), Math.floor(i / W) % D, world[i]);
+for (const [i, b] of changes) if (MACHINES.has(b)) { const p = unidx(i); registerMachine(i, p.x, p.y, p.z, b); }
 if (saved) {
   try {
     (saved.machines || []).forEach(([i, store]) => { const m = machines.get(i); if (m) m.store = store || {}; });
@@ -2063,7 +2158,6 @@ function currentTarget() {
     if (t !== null && rv.pos.distanceTo(player.pos) < 4.5 && (!best || t < best.t)) best = { rover: rv, t };
   }
   let hit = raycast(o, d, 5.5 + (cam.first ? 0 : cam.curDist));
-  if (hit && (hit.x < 0 || hit.z < 0 || hit.x >= W || hit.z >= D)) hit = null;   // the open land past the map can't be mined
   if (hit) { const eye = new THREE.Vector3(player.pos.x, player.pos.y + EYE, player.pos.z); if (eye.distanceTo(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)) > 5.5) hit = null; }
   if (best && (!hit || best.t < hit.t)) return best;
   return hit ? { block: hit } : null;
@@ -2553,7 +2647,7 @@ function updateFlight(dt) {
         if (f.bumpT <= 0 && f.speed > 14) { SND.thump(); toast('Pull up!', 'warn'); f.bumpT = 1.5; } f.speed *= Math.pow(0.4, dt);
       }
       const dx = f.pos.x - W / 2, dz = f.pos.z - D / 2;
-      if (Math.hypot(dx, dz) > 470) { const want = Math.atan2(dx, dz); const cur = new THREE.Euler().setFromQuaternion(f.q, 'YXZ'); f.q.slerp(_q.setFromEuler(_e.set(cur.x, want, 0, 'YXZ')), Math.min(1, dt * 0.8)); if (f.bumpT <= 0) { toast(PCFG.far); f.bumpT = 4; } }
+      if (Math.hypot(dx, dz) > 30000) { const want = Math.atan2(dx, dz); const cur = new THREE.Euler().setFromQuaternion(f.q, 'YXZ'); f.q.slerp(_q.setFromEuler(_e.set(cur.x, want, 0, 'YXZ')), Math.min(1, dt * 0.8)); if (f.bumpT <= 0) { toast(PCFG.far); f.bumpT = 4; } }
       if (f.pos.y > 150) enterSpace();
     } else {
       for (const P of PLANETS) {
@@ -2604,10 +2698,10 @@ const clouds = new THREE.Group(); scene.add(clouds);
 {
   const N = 40, S = 8, cells = [];
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) if (fbm(x * 0.21 + 300, z * 0.21 + 300) > 0.6) cells.push([x, z]);
-  for (let copy = 0; copy < 2; copy++) {
+  for (let copy = 0; copy < 9; copy++) {
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(S, 2.2, S), cloudMat, cells.length);
-    const m = new THREE.Matrix4();
-    cells.forEach(([x, z], i) => { m.makeTranslation((x - N / 2) * S + copy * N * S, 0, (z - N / 2) * S); im.setMatrixAt(i, m); });
+    const m = new THREE.Matrix4(), ox = (copy % 3 - 1) * N * S, oz = (Math.floor(copy / 3) - 1) * N * S;
+    cells.forEach(([x, z], i) => { m.makeTranslation((x - N / 2) * S + ox, 0, (z - N / 2) * S + oz); im.setMatrixAt(i, m); });
     clouds.add(im);
   }
   clouds.position.set(W / 2, 44, D / 2); clouds.userData.span = N * S;
@@ -2624,7 +2718,9 @@ let cloudT = 0;
 function updatePolish(dt) {
   cloudT += dt;
   const span = clouds.userData.span;
-  clouds.position.x = W / 2 - ((cloudT * 0.9) % span);
+  const co = -(cloudT * 0.9) % span, cpx = camera.position.x, cpz = camera.position.z;
+  clouds.position.x = co + span * Math.round((cpx - co) / span); clouds.position.z = span * Math.round(cpz / span);
+  water.position.x = floor.position.x = Math.round(cpx / 2) * 2; water.position.z = floor.position.z = Math.round(cpz / 2) * 2;
   clouds.visible = gfx === 'fancy';
   waterTex.offset.set(cloudT * 0.04, cloudT * 0.025);
   for (const s of blobShadows) {
@@ -2697,10 +2793,12 @@ function updateWorld(dt) {
   if (player.riding) { const rv = player.riding; U.headPower.value = (1 - lightLevel) * 1.3; U.headPos.value.set(rv.pos.x - Math.sin(rv.yaw) * 6, rv.pos.y + 0.8, rv.pos.z - Math.cos(rv.yaw) * 6); }
   if (flight.on && !flight.space) { const k = Math.max(0, flight.pos.y - 25); scene.fog.near += k * 0.9; scene.fog.far += k * 2.2; }   // see further from high up
   if (gfx === 'fast') { scene.fog.near *= 0.7; scene.fog.far *= 0.7; }
+  scene.fog.far = Math.min(scene.fog.far, (IS_TOUCH ? 150 : 200) - 6); scene.fog.near = Math.min(scene.fog.near, scene.fog.far * 0.6);
   U.fogColor.value.copy(scene.fog.color); U.fogNear.value = scene.fog.near; U.fogFar.value = scene.fog.far;
   // creatures, your suit and the held item brighten next to lamps and fires and darken in caves
-  const pi = idx(Math.max(0, Math.min(W - 1, Math.floor(player.pos.x))), Math.max(0, Math.min(H - 1, Math.floor(player.pos.y + 1))), Math.max(0, Math.min(D - 1, Math.floor(player.pos.z))));
-  const localB = blkL[pi] ? Math.pow(0.8, 15 - blkL[pi]) : 0, localS = Math.pow(0.8, 15 - skyL[pi]);
+  const lpx = Math.floor(player.pos.x), lpy = Math.max(0, Math.min(H - 1, Math.floor(player.pos.y + 1))), lpz = Math.floor(player.pos.z);
+  const lb = lightAt(1, lpx, lpy, lpz, 0), ls = lightAt(0, lpx, lpy, lpz, 15);
+  const localB = lb ? Math.pow(0.8, 15 - lb) : 0, localS = Math.pow(0.8, 15 - ls);
   hemi.intensity = Math.max(hemi.intensity * (0.25 + 0.75 * localS), localB * 0.9, 0.3);
   viewHemi.intensity = Math.max(0.12, hemi.intensity); viewHemi.color.copy(hemi.color);
   const cb = 0.12 + 0.88 * daylight; cloudMat.color.setRGB(cb, cb, cb + 0.02).lerp(tmpC.setRGB(0.5, 0.58, 0.38), storm * 0.6);
@@ -3043,7 +3141,7 @@ function frame(now) {
   else { animateHero(0, false); updateCamera(); updateWorld(0); }
   pressed.clear();
   let budget = 0;
-  streamChunks(IS_TOUCH ? 4 : 6);
+  streamChunks(IS_TOUCH ? (flight.on ? 7 : 5) : 8);
   for (const k of dirty) { if (!built.has(k)) { dirty.delete(k); continue; } if (budget++ >= 3) break; dirty.delete(k); const [cx, cz] = k.split(',').map(Number); buildChunk(cx, cz); }
   const st = player.stamina / 100;
   stamFg.style.strokeDashoffset = CIRC * (1 - st);
@@ -3062,7 +3160,7 @@ function frame(now) {
 renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer').forEach(c => { const p = landSpot(12, 45, false); if (p) spawn(c, p); else c.respawnT = 3; });
-window.__game = { camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel };
+window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel };
 requestAnimationFrame(frame);
 })();
 </script>
