@@ -263,7 +263,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
     <div class="maphead"><h1 id="mapTitle">World <span>map</span></h1><div class="tabs" id="mapTabs"><button class="tab" data-m="world">World</button><button class="tab" data-m="system">Star system</button><button class="tab" data-m="galaxy">Galaxy</button></div></div>
     <canvas id="mapCanvas"></canvas>
     <div class="legend" id="mapLegend"></div>
-    <div class="maptools"><div id="mapInfo"></div><button class="ghost" id="mapZoomOut" aria-label="Zoom out">−</button><button class="ghost" id="mapZoomIn" aria-label="Zoom in">+</button><button class="ghost" id="mapCentre">Centre on me</button><button id="closeMap">Back</button></div>
+    <div class="maptools"><div id="mapInfo"></div><button class="ghost" id="mapZoomOut" aria-label="Zoom out">−</button><button class="ghost" id="mapZoomIn" aria-label="Zoom in">+</button><button class="ghost" id="mapCentre">Centre on me</button><button id="mapJump" hidden>Engage hyperdrive</button><button id="closeMap">Back</button></div>
   </div>
 </div>
 
@@ -285,6 +285,17 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
     <p>You started with a cracked pod and nothing else. Now your own starship has punched through the sky. Your world turns below you, the gas giant hangs in the dark and home is somewhere out among the stars.</p>
     <p>Fly around and try the pulse drive. Two more worlds are out there: Ashfall, a red desert, and Rime, an ice moon. Fly into either one to land, or dive back toward your own world. Finding the way home comes in the next part of the build.</p>
     <button id="endBtn">Keep flying</button>
+  </div>
+</div>
+
+<div class="overlay" id="homeScreen" hidden>
+  <div class="card">
+    <div class="log">Mission log · Homecoming</div>
+    <h1>You made it <span>home</span></h1>
+    <p>Blue oceans, white clouds, green and brown continents. After thousands of light-years, Earth fills the canopy. The beacon from your ship reaches the planet and voices answer: someone has heard you. Your escape pod came down on a world nobody knew, and you built your way back from nothing to the stars.</p>
+    <p id="homeStats"></p>
+    <p>Thanks for playing. You can keep flying: jump back to Vesk any time to land on your worlds and keep building.</p>
+    <button id="homeBtn">Keep flying</button>
   </div>
 </div>
 
@@ -1111,6 +1122,7 @@ const ITEMS = {
   scutter: { name: 'Solarite Cutter', color: '#ffc440', pick: 3, damage: 3 },
   cryocell: { name: 'Cryo Fuel Cell', color: '#bfeaff' },
   hyperdrive: { name: 'Hyperdrive Core', color: '#b48cff' },
+  warpcell: { name: 'Warp Cell', color: '#c89bff' },
 };
 const DROPS = { [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plating', [PAINT_W]: 'paintw', [PAINT_O]: 'painto', [PAINT_T]: 'paintt', [PAINT_K]: 'paintk', [STRIP]: 'strip', [LADDER]: 'ladder', [DOOR]: 'door', [DOOR_OPEN]: 'door', [MOSS]: 'soil', [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: 'stalk', [CAP]: 'cap', [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [HULL]: 'scrap', [PANEL]: 'scrap', [LAMP]: 'lamp', [BENCH]: 'bench', [FIRE]: 'fire', [BED]: 'bed', [FERRO]: 'ferro', [FURNACE]: 'furnace', [SOLAR]: 'solar', [GEN]: 'gen', [DRILL]: 'drill', [ASSEMBLER]: 'assembler', [PAD]: 'pad', [ASHSAND]: 'ashsand', [REDROCK]: 'redrock', [SOLARITE]: 'solarite', [SNOW]: 'snow', [ICE]: 'ice', [CRYOLITE]: 'cryolite' };
 const BREAK_TIME = { [GLASS]: 0.4, [BRICK]: 2.2, [PLATE]: 1.6, [PAINT_W]: 0.9, [PAINT_O]: 0.9, [PAINT_T]: 0.9, [PAINT_K]: 0.9, [STRIP]: 0.3, [LADDER]: 0.35, [DOOR]: 0.6, [DOOR_OPEN]: 0.6, [MOSS]: 0.5, [SOIL]: 0.45, [DUNE]: 0.4, [STALK]: 0.9, [CAP]: 0.25, [PLANKS]: 0.7, [BASALT]: 2.6, [LUMITE]: 2.0, [CRYSTAL]: 1.0, [HULL]: 1.6, [PANEL]: 1.6, [LAMP]: 0.3, [BENCH]: 0.8, [FIRE]: 0.6, [BED]: 0.4, [FERRO]: 2.4, [FURNACE]: 1.0, [SOLAR]: 0.8, [GEN]: 1.0, [DRILL]: 1.0, [ASSEMBLER]: 1.0, [PAD]: 1.2, [ASHSAND]: 0.4, [REDROCK]: 2.2, [SOLARITE]: 2.6, [SNOW]: 0.3, [ICE]: 0.8, [CRYOLITE]: 2.4 };
@@ -1155,7 +1167,8 @@ const RECIPES = [
   // ---- tier 5: parts from other worlds ----
   { out: 'scutter', n: 1, need: { solarite: 4, ingot: 2, rod: 2 }, desc: 'Solarite edge. Cuts through any rock in a blink', station: BENCH },
   { out: 'cryocell', n: 1, need: { cryolite: 2, ingot: 1 }, desc: 'Fills your ship\'s launch fuel all the way', station: ASSEMBLER },
-  { out: 'hyperdrive', n: 1, need: { solarite: 8, cryolite: 8, circuit: 4, reactor: 1 }, desc: 'Folds space for the long jump home. Installing it comes with the journey home', station: ASSEMBLER },
+  { out: 'hyperdrive', n: 1, need: { solarite: 8, cryolite: 8, circuit: 4, reactor: 1 }, desc: 'Folds space so your ship can jump between stars. Hold it and right-click your starship to install it', station: ASSEMBLER },
+  { out: 'warpcell', n: 1, need: { solarite: 2, cryolite: 2, lumite: 4 }, desc: 'Fuel for one hyperdrive jump to another star system', station: ASSEMBLER },
   // ---- Build tab: blocks for houses and bases ----
   { tab: 'build', out: 'door', n: 1, need: { planks: 2, scrap: 1 }, desc: 'Two blocks tall. Right-click to slide it open or shut', station: BENCH },
   { tab: 'build', out: 'glass', n: 4, need: { dune: 4, stalk: 1 }, desc: 'Clear windows. Light shines through', station: FURNACE },
@@ -1209,6 +1222,7 @@ const WOODC = [170, 128, 84], STEELC = [178, 184, 196];
 sprite('solarite', g => { g.poly([[3, 7], [6, 3], [11, 3], [14, 7], [12, 13], [5, 13]], C2.rock, 0.2); for (let k = 0; k < 4; k++) g.disc(5 + g.r() * 6, 5 + g.r() * 6, 1.4, C2.sol, 0.12); g.P(7, 6, [255, 250, 210]); });
 sprite('cryolite', g => { g.poly([[6, 1], [9, 3], [9, 14], [5, 14], [4, 4]], C2.cryo, 0.06); g.poly([[10, 5], [13, 7], [12, 14], [9, 14]], [120, 190, 240], 0.06); g.line(6, 3, 6, 12, [255, 255, 255]); });
 sprite('scutter', g => { g.line(2, 13, 10, 5, [90, 96, 110], 2); g.poly([[4, 1], [9, 1], [13, 3], [15, 7], [15, 12], [13, 10], [12, 6.5], [9, 4], [4, 3]], C2.sol, 0.12); g.line(6, 2, 13, 8, [255, 250, 210]); });
+sprite('warpcell', g => { g.box(5, 3, 10, 12, [170, 120, 255], 0.1); g.box(5, 1, 10, 2, STEELC); g.box(5, 13, 10, 14, STEELC); g.line(6, 3, 6, 12, [240, 220, 255]); g.disc(8, 8, 1.6, [255, 255, 255]); g.box(7, 0, 8, 0, STEELC); });
 sprite('cryocell', g => { g.box(5, 3, 10, 12, C2.cryo, 0.08); g.box(5, 1, 10, 2, STEELC); g.box(5, 13, 10, 14, STEELC); g.line(6, 3, 6, 12, [255, 255, 255]); g.box(8, 5, 9, 10, [120, 190, 240]); g.box(7, 0, 8, 0, STEELC); });
 sprite('hyperdrive', g => { g.disc(8, 8, 6.5, [92, 98, 112]); g.disc(8, 8, 5, [150, 110, 255], 0.1); for (let a = 0; a < Math.PI * 2; a += 0.2) g.P(8 + Math.cos(a) * 3.3, 8 + Math.sin(a) * 3.3, [220, 200, 255]); g.disc(8, 8, 1.5, [255, 255, 255]); });
 sprite('rod', g => g.line(3, 12, 12, 3, [196, 170, 120], 2, 0.15));
@@ -1494,6 +1508,11 @@ const GOALS = [
   { id: 'rime', text: 'Land on Rime, the ice moon', ch: 3 },
   { id: 'cryolite', text: 'Mine Cryolite crystals on Rime', ch: 3 },
   { id: 'hyperdrive', text: 'Assemble a Hyperdrive Core', ch: 3 },
+  { id: 'installhd', text: 'Install the Hyperdrive Core in your starship', ch: 4 },
+  { id: 'warpcell', text: 'Make Warp Cells at the Assembler (one per jump)', ch: 4 },
+  { id: 'jump', text: 'Jump to another star system (open the galaxy map in space)', ch: 4 },
+  { id: 'sol', text: 'Reach Sol, your home star', ch: 4 },
+  { id: 'earth', text: 'Fly down to Earth', ch: 4 },
 ];
 const done = new Set();
 let placed = 0;
@@ -1505,20 +1524,21 @@ function renderGoals() {
   }
   // chapter 2 opens once the basics (everything up to the pick) are done
   const ch2 = ['scrap', 'stalk', 'rods', 'bench', 'pick'].every(id => done.has(id));
-  const ch3 = done.has('launch');
-  const pool = GOALS.filter(g => !done.has(g.id) && (!g.ch || (g.ch === 2 && ch2) || (g.ch === 3 && ch3)));
-  const open = ch3 ? [...pool.filter(g => g.ch === 3).slice(0, 3), ...pool.filter(g => g.ch !== 3)].slice(0, 5)
+  const ch3 = done.has('launch'), ch4 = done.has('hyperdrive');
+  const pool = GOALS.filter(g => !done.has(g.id) && (!g.ch || (g.ch === 2 && ch2) || (g.ch === 3 && ch3) || (g.ch === 4 && ch4)));
+  const open = ch4 ? [...pool.filter(g => g.ch === 4).slice(0, 3), ...pool.filter(g => g.ch !== 4)].slice(0, 5) : ch3 ? [...pool.filter(g => g.ch === 3).slice(0, 3), ...pool.filter(g => g.ch !== 3)].slice(0, 5)
     : [...pool.filter(g => !g.ch).slice(0, ch2 ? 2 : 5), ...pool.filter(g => g.ch).slice(0, 3)].slice(0, 5);
-  goalEl.innerHTML = open.length ? open.map(g => `<li>○ ${g.text}</li>`).join('') : '<li>✓ Your ship is ready for the stars.</li>';
+  goalEl.innerHTML = open.length ? open.map(g => `<li>○ ${g.text}</li>`).join('') : (done.has('earth') ? '<li>✓ You made it home. Keep exploring!</li>' : '<li>✓ Your ship is ready for the stars.</li>');
   goalCountEl.textContent = done.size + '/' + GOALS.length;
-  goalTitleEl.textContent = ch3 ? 'Ch. 3 · Explore the stars' : ch2 ? 'Ch. 2 · Reach the stars' : 'Ch. 1 · Survive';
+  goalTitleEl.textContent = ch4 ? 'Ch. 4 · The journey home' : ch3 ? 'Ch. 3 · Explore the stars' : ch2 ? 'Ch. 2 · Reach the stars' : 'Ch. 1 · Survive';
 }
 function complete(id) {
   if (done.has(id) || CREATIVE) return; done.add(id); renderGoals(); const g = GOALS.find(g => g.id === id); toast('Logged: ' + g.text); SND.goal();
   if (id === 'pick') toast('New chapter: build your way to a starship. Look for rusty Ferrite ore');
+  if (id === 'hyperdrive') setTimeout(() => toast('New chapter: the journey home. Install the Hyperdrive Core in your starship'), 3000);
   if (id === 'launch') setTimeout(() => toast('New chapter: explore the stars. Fly to Ashfall and Rime and land there'), 3500);
 }
-function onCraft(id) { if (id === 'rod') complete('rods'); if (id === 'pick') complete('pick'); if (id === 'steak') complete('cook'); if (id === 'ingot') complete('ingot'); if (id === 'thruster') complete('thruster'); if (id === 'hyperdrive') complete('hyperdrive'); }
+function onCraft(id) { if (id === 'rod') complete('rods'); if (id === 'pick') complete('pick'); if (id === 'steak') complete('cook'); if (id === 'ingot') complete('ingot'); if (id === 'thruster') complete('thruster'); if (id === 'hyperdrive') complete('hyperdrive'); if (id === 'warpcell') complete('warpcell'); }
 
 // ---------- HUD helpers ----------
 const toastsEl = document.getElementById('toasts');
@@ -1544,7 +1564,7 @@ const stamEl = document.getElementById('stamina'), stamFg = document.getElementB
 const CIRC = 2 * Math.PI * 17; stamFg.style.strokeDasharray = CIRC;
 const stateEl = document.getElementById('state'), clockEl = document.getElementById('clock'), weatherEl = document.getElementById('weather');
 const hurtEl = document.getElementById('hurt'), acidEl = document.getElementById('acidfx'), sleepEl = document.getElementById('sleepfx');
-const screens = { start: document.getElementById('startScreen'), craft: document.getElementById('craftScreen'), dead: document.getElementById('deadScreen'), ship: document.getElementById('shipScreen'), end: document.getElementById('endScreen') };
+const screens = { start: document.getElementById('startScreen'), craft: document.getElementById('craftScreen'), dead: document.getElementById('deadScreen'), ship: document.getElementById('shipScreen'), end: document.getElementById('endScreen'), home: document.getElementById('homeScreen') };
 
 // ---------- The castaway: a small low-poly figure in an EVA suit ----------
 const hero = new THREE.Group(); scene.add(hero);
@@ -1665,13 +1685,13 @@ if (saved) {
 }
 function save() {
   try {
-    const glob = { v: 1, slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
+    const glob = { v: 1, sys: flight && flight.on && flight.space ? SYS : 'vesk', vs: [...visitedSys], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
       rovers: rovers.map(r => [r.pos.x, r.pos.y, r.pos.z, r.yaw, r.fuel, r.kind]), at: ship.at, wv: 3, ex: [...explored].slice(-40000),
     };
-    const shipG = { installed: ship.installed, launched: ship.launched, fuel: ship.fuel };
+    const shipG = { installed: ship.installed, launched: ship.launched, fuel: ship.fuel, hyper: ship.hyper };
     if (PLANET === 'home') localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(glob, local, { ship: Object.assign(shipG, { pad: ship.pad, at: ship.at }) })));
     else {
       // your home world's blocks and launch pad stay in the main save; this world's go in its own
@@ -1977,7 +1997,8 @@ function attack(c) {
 
 // ---------- Machines, power and the starship ----------
 const machines = new Map();   // world index -> { x, y, z, b, t, store, on, vis }
-const ship = { pad: null, installed: {}, launched: false, at: null, fuel: 100 };   // at: where the ship last landed (null = on its pad); fuel: launch fuel %
+const ship = { pad: null, installed: {}, launched: false, at: null, fuel: 100, hyper: false };   // at: where the ship last landed (null = on its pad); fuel: launch fuel %; hyper: Hyperdrive Core installed
+const visitedSys = new Set(['vesk']);   // star systems you have been to
 for (const k in SHIP_NEEDS) ship.installed[k] = 0;
 let launch = null;
 function powered(p) {
@@ -2084,7 +2105,7 @@ for (const [i, b] of changes) if (MACHINES.has(b)) { const p = unidx(i); registe
 if (saved) {
   try {
     (saved.machines || []).forEach(([i, store]) => { const m = machines.get(i); if (m) m.store = store || {}; });
-    if (saved.ship) { Object.assign(ship.installed, saved.ship.installed || {}); ship.launched = !!saved.ship.launched; if (saved.ship.pad != null && machines.has(saved.ship.pad)) ship.pad = saved.ship.pad; if (saved.ship.at) ship.at = saved.ship.at; if (saved.ship.fuel != null) ship.fuel = saved.ship.fuel; }
+    if (saved.ship) { Object.assign(ship.installed, saved.ship.installed || {}); ship.launched = !!saved.ship.launched; if (saved.ship.pad != null && machines.has(saved.ship.pad)) ship.pad = saved.ship.pad; if (saved.ship.at) ship.at = saved.ship.at; if (saved.ship.fuel != null) ship.fuel = saved.ship.fuel; ship.hyper = !!saved.ship.hyper; }
   } catch (e) { console.warn('Machine save could not be read', e); }
 }
 updateShipModel();
@@ -2503,6 +2524,7 @@ function besideShip() {
 }
 function useShip() {
   if (!shipComplete()) { openShip(); return; }
+  if (slots[sel] && slots[sel].id === 'hyperdrive' && !ship.hyper) { removeItem('hyperdrive', 1); ship.hyper = true; SND.craft(); complete('installhd'); save(); toast('Hyperdrive installed. In space, open the galaxy map ' + (IS_TOUCH ? '(Map)' : '(M)') + ' and pick a star to jump to'); toast('Each jump burns one Warp Cell from your bag'); return; }
   if (slots[sel] && (slots[sel].id === 'cell' || slots[sel].id === 'cryocell') && ship.fuel < 100) { const id = slots[sel].id; removeItem(id, 1); ship.fuel = Math.min(100, ship.fuel + (id === 'cryocell' ? 100 : 50)); SND.craft(); toast('Launch fuel: ' + Math.round(ship.fuel) + '%'); return; }
   boardShip();
 }
@@ -2537,13 +2559,15 @@ function exitShip() {
 const spaceScene = new THREE.Scene(); spaceScene.background = new THREE.Color(0x02040a);
 spaceScene.add(new THREE.AmbientLight(0x8090a0, 0.45));
 const spaceSun = new THREE.DirectionalLight(0xfff0dd, 1.1); spaceSun.position.set(4, 1.2, -2.5); spaceScene.add(spaceSun);
-const PLANETS = [];
+const VESK_G = new THREE.Group(), VESK_PL = []; spaceScene.add(VESK_G);
+let PLANETS = VESK_PL;   // the worlds of the star system you are in
 function planetTex(paint) { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d'); const img = g.createImageData(256, 128); for (let y = 0; y < 128; y++) for (let x = 0; x < 256; x++) { const k = (y * 256 + x) * 4, col = paint(x, y); img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = 255; } g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; }
 function addPlanet(name, r, pos, paint, extra = {}) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 48, 24), new THREE.MeshLambertMaterial({ map: planetTex(paint) })); m.position.copy(pos); spaceScene.add(m);
-  if (extra.halo) { const h = new THREE.Mesh(new THREE.SphereGeometry(r * 1.06, 48, 24), new THREE.MeshBasicMaterial({ color: extra.halo, transparent: true, opacity: 0.18, side: THREE.BackSide, depthWrite: false })); h.position.copy(pos); spaceScene.add(h); }
-  if (extra.ring) { const ring = new THREE.Mesh(new THREE.RingGeometry(r * 1.35, r * 2.0, 64), new THREE.MeshBasicMaterial({ color: 0xf1d3a8, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })); ring.position.copy(pos); ring.rotation.set(1.2, 0.3, 0); spaceScene.add(ring); }
-  PLANETS.push({ name, r, pos, mesh: m, home: !!extra.home, key: extra.key }); return m;
+  const G = extra.group || VESK_G;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 48, 24), new THREE.MeshLambertMaterial({ map: planetTex(paint) })); m.position.copy(pos); G.add(m);
+  if (extra.halo) { const h = new THREE.Mesh(new THREE.SphereGeometry(r * 1.06, 48, 24), new THREE.MeshBasicMaterial({ color: extra.halo, transparent: true, opacity: 0.18, side: THREE.BackSide, depthWrite: false })); h.position.copy(pos); G.add(h); }
+  if (extra.ring) { const ring = new THREE.Mesh(new THREE.RingGeometry(r * 1.35, r * 2.0, 64), new THREE.MeshBasicMaterial({ color: 0xf1d3a8, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })); ring.position.copy(pos); ring.rotation.set(1.2, 0.3, 0); G.add(ring); }
+  (extra.list || VESK_PL).push({ name, r, pos, mesh: m, home: !!extra.home, key: extra.key, col: extra.col, ring: !!extra.ring, msg: extra.msg, note: extra.note }); return m;
 }
 const HOME = addPlanet('your world', 620, new THREE.Vector3(0, -760, 0), (x, y) => {
   const n = fbm(x * 0.06, y * 0.09), lat = Math.abs(y - 64) / 64;
@@ -2551,30 +2575,131 @@ const HOME = addPlanet('your world', 620, new THREE.Vector3(0, -760, 0), (x, y) 
   if (n > 0.55) return n > 0.68 ? [70, 72, 86] : [52, 150, 132];
   if (n > 0.5) return [200, 182, 214];
   return [40 + n * 40, 170 + n * 50, 176 + n * 40];
-}, { halo: 0x6fe8d8, home: true, key: 'home' });
-addPlanet('the gas giant', 900, new THREE.Vector3(-2600, 700, -4200), (x, y) => { const b = Math.sin(y * 0.35 + fbm(x * 0.03, y * 0.2) * 3); return b > 0.3 ? [232, 176, 110] : b > -0.4 ? [244, 220, 180] : [196, 120, 80]; }, { ring: true });
-addPlanet('Ashfall', 330, new THREE.Vector3(2700, 250, -2300), (x, y) => { const n = fbm(x * 0.08 + 9, y * 0.1); return n > 0.6 ? [150, 70, 50] : [214 + n * 30, 120 + n * 40, 70]; }, { halo: 0xffa070, key: 'ashfall' });
-addPlanet('Rime', 170, new THREE.Vector3(-1100, 450, -1700), (x, y) => { const n = fbm(x * 0.1 + 3, y * 0.12 + 3); return n > 0.58 ? [150, 190, 220] : [226, 238, 248]; }, { halo: 0xcfeaff, key: 'rime' });
+}, { halo: 0x6fe8d8, home: true, key: 'home', col: '#38b5aa' });
+addPlanet('the gas giant', 900, new THREE.Vector3(-2600, 700, -4200), (x, y) => { const b = Math.sin(y * 0.35 + fbm(x * 0.03, y * 0.2) * 3); return b > 0.3 ? [232, 176, 110] : b > -0.4 ? [244, 220, 180] : [196, 120, 80]; }, { ring: true, col: '#ecc58e', msg: 'The gas giant has no solid ground, only crushing storms. Try Ashfall or Rime' });
+addPlanet('Ashfall', 330, new THREE.Vector3(2700, 250, -2300), (x, y) => { const n = fbm(x * 0.08 + 9, y * 0.1); return n > 0.6 ? [150, 70, 50] : [214 + n * 30, 120 + n * 40, 70]; }, { halo: 0xffa070, key: 'ashfall', col: '#d9814a' });
+addPlanet('Rime', 170, new THREE.Vector3(-1100, 450, -1700), (x, y) => { const n = fbm(x * 0.1 + 3, y * 0.12 + 3); return n > 0.58 ? [150, 190, 220] : [226, 238, 248]; }, { halo: 0xcfeaff, key: 'rime', col: '#e4eef8' });
 {
   const N = 2600, pos = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u); pos.set([r * Math.cos(a) * 6000, u * 6000, r * Math.sin(a) * 6000], i * 3); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   spaceScene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe6f2ff, size: 1.8, sizeAttenuation: false })));
-  const sunBall = new THREE.Mesh(new THREE.SphereGeometry(160, 24, 12), new THREE.MeshBasicMaterial({ color: 0xfff4d0 })); sunBall.position.set(4800, 1440, -3000); spaceScene.add(sunBall);
-  const glow = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 12), new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.22, depthWrite: false })); glow.position.copy(sunBall.position); spaceScene.add(glow);
+  const sunBall = new THREE.Mesh(new THREE.SphereGeometry(160, 24, 12), new THREE.MeshBasicMaterial({ color: 0xfff4d0 })); sunBall.position.set(4800, 1440, -3000); VESK_G.add(sunBall);
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 12), new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.22, depthWrite: false })); glow.position.copy(sunBall.position); VESK_G.add(glow);
   const rocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x77706c }), 420), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   for (let i = 0; i < 420; i++) { const a = Math.random() * Math.PI * 2, d = 900 + Math.random() * 500; const v = new THREE.Vector3(Math.cos(a) * d, -150 + (Math.random() - 0.5) * 160, Math.sin(a) * d - 400); q.setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, 0)); const s = 2 + Math.random() ** 3 * 18; sc.set(s, s * (0.6 + Math.random() * 0.5), s); m.compose(v, q, sc); rocks.setMatrixAt(i, m); }
-  spaceScene.add(rocks);
+  VESK_G.add(rocks);
 }
 // streaks that rush past while the pulse drive is engaged
 const streakGeo = new THREE.BufferGeometry(), streakPos = new Float32Array(160 * 6);
 for (let i = 0; i < 160; i++) { const a = Math.random() * Math.PI * 2, r = 6 + Math.random() * 30, z = -Math.random() * 200; streakPos.set([Math.cos(a) * r, Math.sin(a) * r, z, Math.cos(a) * r, Math.sin(a) * r, z - 14], i * 6); }
 streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPos, 3));
 const streaks = new THREE.LineSegments(streakGeo, new THREE.LineBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.6 })); streaks.visible = false; spaceScene.add(streaks);
+// ---- other star systems: each has its own sun and worlds, built the first time you jump there
+let SYS = 'vesk';
+const SYSDEF = {
+  vesk: { name: 'Vesk', star: 0xfff4d0, glow: 0xffd890, sun: [4800, 1440, -3000], sr: 160, css: '#ffe0a0' },
+  orrin: { name: "Orrin's Lantern", star: 0xf2f6ff, glow: 0xb8d0ff, sun: [3400, 1100, -2400], sr: 60, css: '#e8f0ff', light: 0xe6eeff, planets: [
+    { name: 'Lantern', type: 'gas', cols: [[200, 184, 232], [150, 130, 200], [236, 226, 250]], r: 760, pos: [-2200, 500, -2600], ring: true, col: '#c8b8e8' },
+    { name: 'Glasswing', type: 'ice', cols: [[230, 240, 250], [160, 196, 230]], r: 220, pos: [1400, -300, -700], col: '#d8e8f6', halo: 0xcfe6ff },
+    { name: 'Tallow', type: 'rock', cols: [[150, 140, 128], [96, 90, 84]], r: 160, pos: [-500, 700, 900], col: '#968c80' } ] },
+  tessaly: { name: 'Tessaly Drift', star: 0xfff0c0, glow: 0xffd88a, sun: [-4200, 900, -2000], sr: 140, css: '#ffe7a8', planets: [
+    { name: 'Tessa', type: 'gas', cols: [[90, 150, 220], [60, 110, 190], [150, 200, 240]], r: 680, pos: [1800, 200, -2600], col: '#5a96dc' },
+    { name: 'Ly', type: 'gas', cols: [[110, 190, 210], [70, 140, 170], [180, 230, 240]], r: 560, pos: [3000, -500, -1000], col: '#6ec0d2' },
+    { name: 'Drift', type: 'rock', cols: [[120, 120, 132], [80, 80, 92]], r: 130, pos: [-800, 400, 600], col: '#80808c' } ] },
+  kael: { name: 'Kael-4', star: 0xffe2b0, glow: 0xffc070, sun: [4400, -600, -3600], sr: 150, css: '#ffd49a', planets: [
+    { name: 'Kael-4', type: 'ocean', cols: [[40, 110, 170], [70, 150, 110]], r: 420, pos: [-1400, 200, -1600], col: '#3a7ab4', halo: 0x8ad0ff, msg: 'The radio signal is an old automatic beacon, still calling. Storm-tossed seas cover everything. Nowhere to land' },
+    { name: 'Kael-2', type: 'lava', cols: [[60, 30, 26], [255, 120, 40]], r: 210, pos: [2200, 300, -800], col: '#c8522a' },
+    { name: 'Kael-6', type: 'gas', cols: [[220, 190, 150], [180, 140, 100], [240, 220, 190]], r: 820, pos: [-3000, -600, -4200], col: '#d8b88c' } ] },
+  cinder: { name: 'The Cinder Pair', star: 0xff7a50, glow: 0xff5030, sun: [3600, 800, -3200], sr: 130, css: '#ff9a70', light: 0xffb090,
+    sun2: [4300, 500, -2600], sr2: 90, planets: [
+    { name: 'Ember', type: 'lava', cols: [[50, 24, 22], [255, 140, 50]], r: 300, pos: [-1200, 300, -1800], col: '#d0582c' },
+    { name: 'Soot', type: 'rock', cols: [[70, 60, 60], [40, 34, 34]], r: 240, pos: [1600, -400, -400], col: '#4a4040' },
+    { name: 'Brand', type: 'gas', cols: [[200, 100, 70], [150, 60, 40], [230, 160, 120]], r: 640, pos: [-2800, 900, -3800], ring: true, col: '#c8644a' } ] },
+  nimbra: { name: 'Nimbra', star: 0xb8d4ff, glow: 0x6f9cff, sun: [4600, 1200, -3400], sr: 320, css: '#a8c8ff', light: 0xc8dcff, planets: [
+    { name: 'Nimbra I', type: 'rock', cols: [[190, 170, 150], [130, 110, 96]], r: 200, pos: [2400, 600, -1600], col: '#bea896', msg: 'Nimbra I is scorched by its blue sun. Far too hot to land' },
+    { name: 'Halo', type: 'gas', cols: [[170, 220, 240], [120, 180, 220], [220, 245, 255]], r: 700, pos: [-2600, 100, -2800], ring: true, col: '#9cd2ee' },
+    { name: 'Wisp', type: 'ice', cols: [[236, 244, 255], [180, 200, 230]], r: 150, pos: [-400, -500, 800], col: '#e0eaf8', halo: 0xdff0ff } ] },
+  sol: { name: 'Sol', star: 0xfff2c8, glow: 0xffd880, sun: [4600, 900, -3600], sr: 180, css: '#ffe6a0', planets: [
+    { name: 'Earth', key: 'earth', type: 'earth', r: 520, pos: [0, -200, -1400], col: '#4a90d8', halo: 0x8cc8ff, note: 'Home' },
+    { name: 'the Moon', type: 'moon', cols: [[180, 180, 176], [120, 120, 118]], r: 140, pos: [900, 300, -600], col: '#b4b4b0', msg: 'The Moon. Earth is right next to it. Fly into Earth to come home' },
+    { name: 'Mars', type: 'rock', cols: [[200, 100, 60], [150, 70, 44]], r: 280, pos: [2600, 400, -200], col: '#c8643c', msg: 'Mars. So close to home now. Fly into Earth instead' },
+    { name: 'Saturn', type: 'gas', cols: [[234, 214, 170], [210, 180, 130], [246, 234, 206]], r: 820, pos: [-3000, 600, -3600], ring: true, col: '#e6d2a6' } ] },
+};
+const SYS_ENTRY = new THREE.Vector3(0, 300, 3600);
+function paintFor(p, seed) {
+  const c = p.cols || [[120, 120, 120], [80, 80, 80], [160, 160, 160]];
+  if (p.type === 'gas') return (x, y) => { const b = Math.sin(y * 0.3 + fbm(x * 0.03 + seed, y * 0.18) * 3); return b > 0.35 ? c[0] : b > -0.35 ? c[2] : c[1]; };
+  if (p.type === 'lava') return (x, y) => { const n = fbm(x * 0.09 + seed, y * 0.12); return n > 0.62 ? c[1] : n > 0.58 ? [200, 70, 30] : c[0]; };
+  if (p.type === 'ocean') return (x, y) => { const n = fbm(x * 0.07 + seed, y * 0.1); return Math.abs(y - 64) > 56 ? [236, 244, 250] : n > 0.66 ? c[1] : [c[0][0] + n * 30, c[0][1] + n * 30, c[0][2] + n * 30]; };
+  if (p.type === 'earth') return (x, y) => { const n = fbm(x * 0.06 + 40, y * 0.09 + 7), cl = fbm(x * 0.12 + 90, y * 0.2); if (Math.abs(y - 64) > 54) return [240, 246, 250]; if (cl > 0.64) return [244, 248, 252]; if (n > 0.57) return n > 0.66 ? [150, 130, 90] : [70, 140, 70]; return [34 + n * 30, 90 + n * 40, 180 + n * 30]; };
+  return (x, y) => { const n = fbm(x * 0.08 + seed, y * 0.11 + seed); const k = p.type === 'ice' ? Math.abs(y - 64) > 50 : false; return k ? [250, 252, 255] : n > 0.6 ? c[1] : [c[0][0] * (0.9 + n * 0.2), c[0][1] * (0.9 + n * 0.2), c[0][2] * (0.9 + n * 0.2)]; };
+}
+const SYS_G = { vesk: VESK_G }, SYS_PL = { vesk: VESK_PL };
+function buildSystem(id) {
+  const d = SYSDEF[id], G = new THREE.Group(), L = [];
+  const sunAt = (pos, r) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 12), new THREE.MeshBasicMaterial({ color: d.star })); b.position.set(...pos); G.add(b);
+    const g = new THREE.Mesh(new THREE.SphereGeometry(r * 1.9, 24, 12), new THREE.MeshBasicMaterial({ color: d.glow, transparent: true, opacity: 0.22, depthWrite: false })); g.position.copy(b.position); G.add(g);
+  };
+  sunAt(d.sun, d.sr); if (d.sun2) sunAt(d.sun2, d.sr2);
+  d.planets.forEach((p, i) => addPlanet(p.name, p.r, new THREE.Vector3(...p.pos), paintFor(p, i * 17 + id.length * 5), { group: G, list: L, ring: p.ring, halo: p.halo, key: p.key, col: p.col, msg: p.msg || (p.type === 'gas' ? p.name + ' is a gas giant. No solid ground to land on' : p.type === 'lava' ? p.name + ' is molten. Far too hot to land' : 'Scans find no safe landing zone on ' + p.name), note: p.note }));
+  spaceScene.add(G); SYS_G[id] = G; SYS_PL[id] = L;
+}
+function setSystem(id) {
+  if (!SYSDEF[id]) id = 'vesk';
+  if (!SYS_G[id]) buildSystem(id);
+  for (const k in SYS_G) SYS_G[k].visible = k === id;
+  PLANETS = SYS_PL[id]; SYS = id; visitedSys.add(id);
+  const d = SYSDEF[id]; spaceSun.color.setHex(d.light || 0xfff0dd); spaceSun.position.set(...d.sun).normalize();
+}
+// jumping: the galaxy map calls this once you pick a star in range
+const JUMP_RANGE = 2100;
+function startJump(id) {
+  const f = flight; f.warp = { t: 0, to: id }; f.pulse = true; SND.launch(); toast('Hyperdrive spooling up. Course set for ' + SYSDEF[id].name);
+}
+function arriveSystem(id) {
+  fadeThen(() => {
+    const f = flight; setSystem(id);
+    f.pos.copy(SYS_ENTRY); f.q.setFromRotationMatrix(new THREE.Matrix4().lookAt(f.pos, new THREE.Vector3(0, 0, -1200), new THREE.Vector3(0, 1, 0)));
+    f.speed = 160; f.throttle = 0.5; f.warp = null; f.pulse = false; f.charge = 0; f.camFrom = null;
+    SND.launch(); complete('jump'); if (id === 'sol') complete('sol');
+    toast('Arrived: the ' + SYSDEF[id].name + ' system' + (id === 'sol' ? '. Home. Earth is the blue world ahead' : ''));
+    if (id !== 'sol' && id !== 'vesk') setTimeout(() => toast('Open the map to see this system, or pick the next star on the galaxy map'), 3000);
+    if (id === 'vesk') setTimeout(() => toast('Back in Vesk. Fly into your world, Ashfall or Rime to land'), 3000);
+    save();
+  });
+}
+let homeShown = false;
+function homecoming(P) {
+  const f = flight; f.pulse = false; f.charge = 0;
+  if (homeShown || done.has('earth')) {   // you've had your welcome: Earth waves you back out
+    const out = f.pos.clone().sub(P.pos).normalize(); f.pos.copy(P.pos).addScaledVector(out, P.r + 30); f.escape = { dir: out, t: 2 };
+    if (f.bumpT <= 0) { toast('Earth control: welcome home! Jump back to Vesk any time to keep building'); f.bumpT = 6; } return;
+  }
+  homeShown = true;
+  fadeThen(() => {
+    complete('earth');
+    const out = f.pos.clone().sub(P.pos).normalize(); f.pos.copy(P.pos).addScaledVector(out, P.r + 260); f.speed = 20; f.throttle = 0.2;
+    f.q.setFromRotationMatrix(new THREE.Matrix4().lookAt(f.pos, f.pos.clone().add(out), new THREE.Vector3(0, 1, 0))); f.camFrom = null;
+    document.getElementById('homeStats').textContent = 'You survived ' + clock.day + ' day' + (clock.day === 1 ? '' : 's') + ', placed ' + placed + ' blocks and visited ' + visitedSys.size + ' star systems on the way.';
+    running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('home'); save();
+  });
+}
+// a save made out in another star system starts you back in your ship there
+function startInSpace(id) {
+  setSystem(id); const f = flight;
+  f.on = true; f.space = true; f.landed = false; f.rise = 0; f.landing = null; f.pulse = false; f.warp = null;
+  f.pos.copy(SYS_ENTRY); f.q.setFromRotationMatrix(new THREE.Matrix4().lookAt(f.pos, new THREE.Vector3(0, 0, -1200), new THREE.Vector3(0, 1, 0))); f.speed = 40; f.throttle = 0.4;
+  spaceScene.add(shipModel); shipModel.visible = true; hero.visible = false; cam.first = false; camera.far = 9000; camera.updateProjectionMatrix();
+  document.getElementById('startLog').textContent = 'Flight log · ' + SYSDEF[id].name;
+  document.getElementById('playBtn').textContent = 'Take the controls';
+  document.querySelector('#startScreen .card > p').textContent = 'Your ship drifts at the edge of the ' + SYSDEF[id].name + ' system, ' + (id === 'sol' ? 'with Earth shining ahead.' : 'far from Vesk.') + ' Take the controls. Open the galaxy map to plot your next jump.';
+}
 function enterSpace() {
   fadeThen(() => {
     flight.space = true; scene.remove(shipModel); spaceScene.add(shipModel);
-    const here = PLANETS.find(P => P.key === PLANET); flight.pos.copy(here.pos).add(new THREE.Vector3(0, here.r + 220, 0)); flight.q.setFromEuler(new THREE.Euler(0.55, 0, 0, 'YXZ')); flight.speed = 40; flight.throttle = 0.4;
+    setSystem('vesk'); const here = PLANETS.find(P => P.key === PLANET); flight.pos.copy(here.pos).add(new THREE.Vector3(0, here.r + 220, 0)); flight.q.setFromEuler(new THREE.Euler(0.55, 0, 0, 'YXZ')); flight.speed = 40; flight.throttle = 0.4;
     camera.far = 9000; camera.updateProjectionMatrix(); SND.launch();
     if (!ship.launched) { ship.launched = true; complete('launch'); save(); running = false; document.exitPointerLock?.(); show('end'); }
     else toast('You are in space. Hold ' + (IS_TOUCH ? 'Mine' : 'Shift') + ' to charge the pulse drive. Fly into any world with a landing zone to land there');
@@ -2657,6 +2782,10 @@ function updateFlight(dt) {
     if (f.space && boost && !nearWorld) { f.charge += dt; if (f.charge > 1 && !f.pulse) { f.pulse = true; } } else { f.charge = 0; f.pulse = false; }
     const target = f.space ? (f.pulse ? 900 : (20 + f.throttle * 110) * (boost ? 2 : 1)) : (8 + f.throttle * 34) * (boost ? 2.1 : 1);
     f.speed += (target - f.speed) * Math.min(1, dt * (f.pulse ? 0.8 : 1.6));
+    if (f.warp) {   // hyperdrive: spool up, tear into the jump, then come out in the new system
+      f.pulse = true; f.charge = 0; f.speed = Math.min(2600, f.speed + dt * 900);
+      if (!f.warp.jumped && (f.warp.t += dt) > 2.6) { f.warp.jumped = true; arriveSystem(f.warp.to); }
+    }
     if (f.escape) {   // bounced off a world you can't land on: the autopilot turns you around and carries you clear
       const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), f.escape.dir, new THREE.Vector3(0, 1, 0).applyQuaternion(f.q));
       f.q.slerp(_q.setFromRotationMatrix(m), Math.min(1, dt * 3)); f.speed = 70; f.pulse = false;
@@ -2675,13 +2804,14 @@ function updateFlight(dt) {
       if (Math.hypot(dx, dz) > 30000) { const want = Math.atan2(dx, dz); const cur = new THREE.Euler().setFromQuaternion(f.q, 'YXZ'); f.q.slerp(_q.setFromEuler(_e.set(cur.x, want, 0, 'YXZ')), Math.min(1, dt * 0.8)); if (f.bumpT <= 0) { toast(PCFG.far); f.bumpT = 4; } }
       if (f.pos.y > 150) enterSpace();
     } else {
-      for (const P of PLANETS) {
+      if (!f.warp) for (const P of PLANETS) {
         const d = P.pos.distanceTo(f.pos);
         if (d < P.r + 25) {
+          if (P.key === 'earth') { homecoming(P); break; }
           if (P.key === PLANET) { leaveSpace(); break; }
           if (P.key) { travelTo(P); break; }
           const out = f.pos.clone().sub(P.pos).normalize(); f.pos.copy(P.pos).addScaledVector(out, P.r + 30); f.escape = { dir: out, t: 2 }; f.pulse = false; f.charge = 0;
-          if (f.bumpT <= 0) { toast('The gas giant has no solid ground, only crushing storms. Try Ashfall or Rime'); f.bumpT = 6; }
+          if (f.bumpT <= 0) { toast(P.msg || 'Scans find nowhere safe to land on ' + P.name); f.bumpT = 6; }
         }
       }
       if (f.pos.length() > 5200) { f.pos.setLength(5200); f.pulse = false; }
@@ -2705,14 +2835,15 @@ function flightCamera(dt) {
     if (!dt || camera.position.distanceTo(want) > 60) camera.position.copy(want); else camera.position.lerp(want, Math.min(1, dt * 6));
     camera.up.copy(up); camera.lookAt(f.pos.clone().addScaledVector(up, 1.6).addScaledVector(fwd, 10));
   }
-  const fov = f.pulse ? 96 : 72 + Math.min(10, f.speed * 0.12); if (Math.abs(camera.fov - fov) > 0.3) { camera.fov += (fov - camera.fov) * Math.min(1, (dt || 0.016) * 3); camera.updateProjectionMatrix(); }
-  streaks.visible = f.space && (f.pulse || f.charge > 0.3); if (streaks.visible) { streaks.position.copy(camera.position); streaks.quaternion.copy(camera.quaternion); streaks.material.opacity = f.pulse ? 0.7 : 0.25; }
+  const fov = f.warp ? 118 : f.pulse ? 96 : 72 + Math.min(10, f.speed * 0.12); if (Math.abs(camera.fov - fov) > 0.3) { camera.fov += (fov - camera.fov) * Math.min(1, (dt || 0.016) * 3); camera.updateProjectionMatrix(); }
+  streaks.visible = f.space && (f.pulse || f.charge > 0.3); if (streaks.visible) { streaks.position.copy(camera.position); streaks.quaternion.copy(camera.quaternion); streaks.material.opacity = f.pulse ? 0.7 : 0.25; streaks.material.color.setHex(f.warp ? 0xd4a8ff : 0xbfe8ff); }
   if (!f.space) sky.position.copy(camera.position);
   hero.visible = false;
 }
 function flightHUD() {
   const f = flight, fuel = CREATIVE ? '∞' : Math.round(ship.fuel) + '%';
   if (f.landed && !f.rise) return 'Starship · Landed · Launch fuel ' + fuel;
+  if (f.space && f.warp) return 'HYPERDRIVE · Jumping to ' + SYSDEF[f.warp.to].name;
   if (f.space) return (f.pulse ? 'PULSE DRIVE · ' : f.charge > 0 ? 'Charging pulse · ' : 'Space · ') + Math.round(f.speed) + ' u/s';
   return 'Starship · ' + Math.round(f.speed) + ' u/s · Alt ' + Math.max(0, Math.round(f.pos.y - colTop(Math.floor(f.pos.x), Math.floor(f.pos.z)))) + ' · Fuel ' + fuel;
 }
@@ -2878,7 +3009,8 @@ document.getElementById('respawnBtn').onclick = () => {
 document.getElementById('closeShip').onclick = resume;
 document.getElementById('launchBtn').onclick = boardShip;
 document.getElementById('endBtn').onclick = resume;
-canvas.addEventListener('click', () => { if (!document.pointerLockElement && !player.dead && !launch && ['craft', 'ship', 'end', 'map'].every(k => screens[k].hidden)) resume(); });
+document.getElementById('homeBtn').onclick = resume;
+canvas.addEventListener('click', () => { if (!document.pointerLockElement && !player.dead && !launch && ['craft', 'ship', 'end', 'map', 'home'].every(k => screens[k].hidden)) resume(); });
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement) { running = false; mouseDown = false; keys.clear(); if (!saveBlocked) _save(); if (!launch && Object.values(screens).every(s => s.hidden)) show('start'); }
 });
@@ -3152,6 +3284,8 @@ if (CREATIVE && !saved) ['brick', 'glass', 'paintw', 'painto', 'paintt', 'planks
 if (CREATIVE && !saved) renderHotbar();
 // rovers from the save need the shadow helpers above, so they are restored here
 if (saved && saved.rovers) saved.rovers.forEach(r => spawnRover(r[0], r[1], r[2], r[3], r[4], VEH[r[5]] ? r[5] : 'rover'));
+if (saved && saved.vs) saved.vs.forEach(k => visitedSys.add(k));
+if (saved && saved.sys && saved.sys !== 'vesk' && SYSDEF[saved.sys] && shipComplete()) startInSpace(saved.sys);
 { let a = false; try { a = localStorage.getItem(PLANET_KEY + '-arrive') === '1'; localStorage.removeItem(PLANET_KEY + '-arrive'); } catch (e) {} if (a && shipComplete()) arriveFromSpace(); }
 // a world you have never visited: start beside the landing zone
 if (PLANET !== 'home' && !(saved && saved.pos) && !flight.on) { if (!ship.at) ship.at = shipParkSpot(SPAWN.x, SPAWN.z + 6); const b = besideShip(); player.pos.set(b[0], b[1], b[2]); player.spawn = { x: b[0], y: b[1], z: b[2] }; updateShipModel(); }
@@ -3255,18 +3389,31 @@ const mapCv = document.getElementById('mapCanvas'), mctx = mapCv.getContext('2d'
 const offCv = document.createElement('canvas'), offCtx = offCv.getContext('2d');
 const MAP = { mode: 'world', dirty: true, missing: [], views: { world: null, system: null, galaxy: null }, ptrs: new Map(), pinch: 0, t: 0 };
 const PCOL = { home: '#38b5aa', ashfall: '#d9814a', rime: '#e4eef8', giant: '#ecc58e' };
-const SUN = { x: 4800, z: -3000 };
 const BELT = (() => { let s = 99; const r = () => (s = s * 16807 % 2147483647) / 2147483647; const a = []; for (let i = 0; i < 700; i++) { const t = r() * Math.PI * 2, d = 900 + r() * 500; a.push([Math.cos(t) * d, Math.sin(t) * d - 400, r()]); } return a; })();
-const GX = { x: -19200, z: 11500 };   // where Vesk sits in the galaxy, in light-years from the core
+const GX = { x: -19200, z: 11500 };
+const curSys = () => sysOf(SYS) || SYSTEMS[0];   // where Vesk sits in the galaxy, in light-years from the core
 const SYSTEMS = [
-  { name: SYSTEM_NAME, dx: 0, dz: 0, here: true, note: 'You are here. 1 star, 4 worlds and an asteroid belt' },
-  { name: "Orrin's Lantern", dx: 900, dz: -520, note: 'Uncharted. A white dwarf with a ringed world' },
-  { name: 'Tessaly Drift', dx: -1380, dz: 720, note: 'Uncharted. Twin ice giants' },
-  { name: 'Kael-4', dx: 1720, dz: 1180, note: 'Uncharted. Strong radio signals' },
-  { name: 'The Cinder Pair', dx: -640, dz: -1700, note: 'Uncharted. Two red suns orbiting each other' },
-  { name: 'Nimbra', dx: -2500, dz: -880, note: 'Uncharted. A blue giant star' },
-  { name: 'Sol (home)', dx: -3480, dz: -2352, home: true, note: 'Home, where your colony ship came from' },
+  { id: 'vesk', name: SYSTEM_NAME, dx: 0, dz: 0, note: 'Where your pod crashed. 1 star, 4 worlds and an asteroid belt' },
+  { id: 'orrin', name: "Orrin's Lantern", dx: 900, dz: -520, note: 'A white dwarf with a ringed world' },
+  { id: 'tessaly', name: 'Tessaly Drift', dx: -1380, dz: 720, note: 'Twin ice giants' },
+  { id: 'kael', name: 'Kael-4', dx: 1720, dz: 1180, note: 'Strong radio signals' },
+  { id: 'cinder', name: 'The Cinder Pair', dx: -640, dz: -1700, note: 'Two red suns orbiting each other' },
+  { id: 'nimbra', name: 'Nimbra', dx: -2500, dz: -880, note: 'A blue giant star' },
+  { id: 'sol', name: 'Sol (home)', dx: -3480, dz: -2352, home: true, note: 'Home, where your colony ship came from' },
 ];
+const sysOf = id => SYSTEMS.find(s => s.id === id);
+const sysDist = (a, b) => Math.hypot(a.dx - b.dx, a.dz - b.dz);
+function jumpCheck(s) {
+  const cur = sysOf(SYS);
+  if (!s || s.id === SYS) return { ok: false, why: 'Pick another star on the map to plan a jump' };
+  const d = Math.round(sysDist(cur, s)), cells = CREATIVE ? 99 : count('warpcell');
+  if (!ship.hyper) return { ok: false, d, why: done.has('hyperdrive') ? 'Install your Hyperdrive Core first: hold it and right-click your starship' : 'You need a Hyperdrive Core in your ship (Assembler) to jump between stars' };
+  if (d > JUMP_RANGE) return { ok: false, d, why: 'Too far for one jump. Your hyperdrive reaches ' + JUMP_RANGE.toLocaleString() + ' light-years, so stop at a closer star on the way' };
+  if (!(flight.on && flight.space)) return { ok: false, d, why: 'Fly up into space in your starship, then jump from here' };
+  if (flight.warp) return { ok: false, d, why: 'Already jumping' };
+  if (cells < 1) return { ok: false, d, why: 'You need a Warp Cell for each jump (Assembler: 2 Solarite, 2 Cryolite, 4 Lumite)' };
+  return { ok: true, d, why: 'In range. Uses 1 Warp Cell' + (CREATIVE ? '' : ' (you have ' + cells + ')') };
+}
 const GSTARS = (() => { let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647; const a = [];
   for (let i = 0; i < 5200; i++) { const arm = i % 2, t = r() ** 0.8 * 3.2, d = 2500 + t * 14500, ang = arm * Math.PI + t * 1.9 + (r() - 0.5) * 0.55 * (1.2 - t / 4); const sp = (r() - 0.5) * 2600 * (0.4 + t / 3);
     a.push([Math.cos(ang) * d + sp, Math.sin(ang) * d + (r() - 0.5) * 2600, r()]); }
@@ -3278,19 +3425,21 @@ function defaultView(mode) {
   const w = mapCv.clientWidth || 800, h = mapCv.clientHeight || 500, p = viewerPos();
   if (mode === 'world') return { k: IS_TOUCH ? 1.5 : 2, cx: p.x, cz: p.z, min: 0.5, max: 10 };
   if (mode === 'system') { const fit = Math.min(w / 9800, h / 7400); return { k: fit, cx: 800, cz: -1700, min: fit * 0.6, max: fit * 10 }; }
-  const fit = Math.min(w / 8000, h / 5400); return { k: fit, cx: GX.x - 1300, cz: GX.z - 600, min: Math.min(w, h) / 46000, max: fit * 6 };
+  const fit = Math.min(w / 8000, h / 5400), c = curSys(); return { k: fit, cx: GX.x + c.dx - 1300, cz: GX.z + c.dz - 600, min: Math.min(w, h) / 46000, max: fit * 6 };
 }
 function setMapMode(mode) {
   MAP.mode = mode; if (!MAP.views[mode]) MAP.views[mode] = defaultView(mode);
   document.querySelectorAll('#mapTabs .tab').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
-  document.getElementById('mapTitle').innerHTML = mode === 'world' ? (PLANET === 'home' ? 'Your <span>world</span>' : PCFG.name + ' <span>map</span>') : mode === 'system' ? SYSTEM_NAME + ' <span>system</span>' : 'The <span>galaxy</span>';
-  document.getElementById('mapCentre').textContent = mode === 'galaxy' ? 'Show ' + SYSTEM_NAME : mode === 'system' ? 'Show the whole system' : 'Centre on me';
+  document.getElementById('mapTitle').innerHTML = mode === 'world' ? (PLANET === 'home' ? 'Your <span>world</span>' : PCFG.name + ' <span>map</span>') : mode === 'system' ? SYSDEF[SYS].name + ' <span>system</span>' : 'The <span>galaxy</span>';
+  document.getElementById('mapCentre').textContent = mode === 'galaxy' ? 'Show where I am' : mode === 'system' ? 'Show the whole system' : 'Centre on me';
   const L = document.getElementById('mapLegend'), dot = (c, t) => '<span><i style="background:' + c + '"></i>' + t + '</span>';
   if (mode === 'world') L.innerHTML = dot('#ffffff', 'You') + dot('#ff9b3d', 'Base (where you respawn)') + dot('#5ff0d0', 'Starship') + dot('#ffd34a', 'Rover') + dot('#9db8ff', 'Skyhopper') + dot('#ff8ad8', 'Hover Skiff');
+  else if (mode === 'system' && SYS !== 'vesk') L.innerHTML = dot(SYSDEF[SYS].css, SYSDEF[SYS].name + (SYSDEF[SYS].sun2 ? ': two suns' : ': the sun')) + PLANETS.map(P => dot(P.col, P.name.replace(/^the /, 'The ') + ': ' + (P.key === 'earth' ? 'home. Fly into it to land' : 'no landing'))).join('');
   else if (mode === 'system') {
     const v = id => done.has(id) ? ', visited' : '';
     L.innerHTML = dot(PCOL.home, 'Your world: green islands, acid storms. Landing zone') + dot(PCOL.ashfall, 'Ashfall: desert, dust storms, Solarite. Landing zone' + v('ashfall')) + dot(PCOL.rime, 'Rime: ice moon, ice storms, Cryolite. Landing zone' + v('rime')) + dot(PCOL.giant, 'Gas giant: no surface to land on') + dot('#8a8078', 'Asteroid belt');
-  } else L.innerHTML = SYSTEMS.map(s => dot(s.here ? '#5ff0d0' : s.home ? '#ff9b3d' : '#8fa6c8', '<b style="color:var(--ink)">' + s.name + '</b>' + (s.here ? '' : ' · ' + Math.round(Math.hypot(s.dx, s.dz)).toLocaleString() + ' light-years') + '. ' + s.note)).join('');
+  } else L.innerHTML = SYSTEMS.map(s => dot(s.id === SYS ? '#5ff0d0' : s.home ? '#ff9b3d' : visitedSys.has(s.id) ? '#c8b8ff' : '#8fa6c8', '<b style="color:var(--ink)">' + s.name + '</b>' + (s.id === SYS ? ' · you are here' : ' · ' + Math.round(sysDist(curSys(), s)).toLocaleString() + ' light-years') + '. ' + s.note + (visitedSys.has(s.id) && s.id !== SYS ? '. Visited' : ''))).join('');
+  document.getElementById('mapJump').hidden = mode !== 'galaxy';
   MAP.dirty = true; drawMap();
 }
 function openMap(mode) {
@@ -3356,49 +3505,65 @@ function drawMap() {
     info.textContent = 'You are at ' + Math.round(p.x) + ', ' + Math.round(p.z) + '. The map fills in as you explore. Drag to look around' + (IS_TOUCH ? ', pinch to zoom.' : ', scroll to zoom.');
   } else if (MAP.mode === 'system') {
     for (const s of BGSTARS) { g.fillStyle = 'rgba(220,235,255,' + (0.25 + s[2] * 0.5) + ')'; g.fillRect(s[0] * w, s[1] * h, 1.2, 1.2); }
-    const [bx, by] = S(0, -400); g.strokeStyle = 'rgba(160,150,140,0.08)'; g.lineWidth = Math.max(2, 500 * v.k); g.beginPath(); g.arc(bx, by, 1150 * v.k, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = 'rgba(170,160,150,0.7)'; for (const a of BELT) { const [x, y] = S(a[0], a[1]); g.fillRect(x, y, 1 + a[2] * 1.5, 1 + a[2] * 1.5); }
-    const [sx, sy] = S(SUN.x, SUN.z), sr = Math.max(8, 160 * v.k), grd = g.createRadialGradient(sx, sy, 0, sx, sy, sr * 3.5);
-    grd.addColorStop(0, 'rgba(255,244,208,1)'); grd.addColorStop(0.3, 'rgba(255,216,144,0.6)'); grd.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = grd; g.beginPath(); g.arc(sx, sy, sr * 3.5, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#fff4d0'; g.beginPath(); g.arc(sx, sy, sr, 0, Math.PI * 2); g.fill();
+    const SD = SYSDEF[SYS];
+    if (SYS === 'vesk') { const [bx, by] = S(0, -400); g.strokeStyle = 'rgba(160,150,140,0.08)'; g.lineWidth = Math.max(2, 500 * v.k); g.beginPath(); g.arc(bx, by, 1150 * v.k, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(170,160,150,0.7)'; for (const a of BELT) { const [x, y] = S(a[0], a[1]); g.fillRect(x, y, 1 + a[2] * 1.5, 1 + a[2] * 1.5); } }
+    const sunDraw = (pos, rr) => {
+      const [sx, sy] = S(pos[0], pos[2]), sr = Math.max(8, rr * v.k), grd = g.createRadialGradient(sx, sy, 0, sx, sy, sr * 3.5), c = new THREE.Color(SD.glow);
+      const rgb = (a) => 'rgba(' + Math.round(c.r * 255) + ',' + Math.round(c.g * 255) + ',' + Math.round(c.b * 255) + ',' + a + ')';
+      grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.3, rgb(0.6)); grd.addColorStop(1, rgb(0)); g.fillStyle = grd; g.beginPath(); g.arc(sx, sy, sr * 3.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#' + new THREE.Color(SD.star).getHexString(); g.beginPath(); g.arc(sx, sy, sr, 0, Math.PI * 2); g.fill(); return [sx, sy, sr];
+    };
+    if (SD.sun2) sunDraw(SD.sun2, SD.sr2);
+    const [sx, sy, sr] = sunDraw(SD.sun, SD.sr);
     const label = (x, y, t, sub, c) => { g.textAlign = 'center'; g.font = '600 13px "Chakra Petch", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.85)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); if (sub) { g.font = '500 11px "Chakra Petch", sans-serif'; g.strokeText(sub, x, y + 14); g.fillStyle = '#8fa6a8'; g.fillText(sub, x, y + 14); } };
-    label(sx, sy + sr + 18, SYSTEM_NAME, 'the sun', '#ffe0a0');
+    label(sx, sy + sr + 18, SD.name, SD.sun2 ? 'two suns' : 'the sun', SD.css);
     const pulse = 0.5 + 0.5 * Math.sin(MAP.t / 300);
     for (const P of PLANETS) {
-      const key = P.key || 'giant', [x, y] = S(P.pos.x, P.pos.z), r = Math.max(5, P.r * v.k), col = PCOL[key];
+      const [x, y] = S(P.pos.x, P.pos.z), r = Math.max(5, P.r * v.k), col = P.col || '#aaaaaa';
       if (P.key) { g.strokeStyle = col; g.globalAlpha = 0.35; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + 4, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
       g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(x, y, r, Math.PI * 0.75, Math.PI * 1.75, true); g.fill();   // the night side, away from the sun
-      if (key === 'giant') { g.strokeStyle = 'rgba(241,211,168,0.55)'; g.lineWidth = Math.max(1, r * 0.12); g.beginPath(); g.ellipse(x, y, r * 1.7, r * 0.5, -0.35, 0, Math.PI * 2); g.stroke(); }
-      const nm = P.key === 'home' ? 'Your world' : P.key ? P.name : 'Gas giant';
+      if (P.ring) { g.strokeStyle = 'rgba(241,211,168,0.55)'; g.lineWidth = Math.max(1, r * 0.12); g.beginPath(); g.ellipse(x, y, r * 1.7, r * 0.5, -0.35, 0, Math.PI * 2); g.stroke(); }
+      const nm = P.key === 'home' ? 'Your world' : P.name === 'the gas giant' ? 'Gas giant' : P.name.replace(/^the /, 'The ');
       const here = !(flight.on && flight.space) && P.key === PLANET;
-      label(x, y + r + 18, nm, here ? 'You are here' : P.key ? (done.has(P.key) || P.key === 'home' ? 'Landing zone · visited' : 'Landing zone') : 'No landing', here ? '#5ff0d0' : '#e8f4f2');
+      label(x, y + r + 18, nm, here ? 'You are here' : P.key === 'earth' ? 'Home · fly in to land' : P.key ? (done.has(P.key) || P.key === 'home' ? 'Landing zone · visited' : 'Landing zone') : 'No landing', here ? '#5ff0d0' : P.key === 'earth' ? '#ff9b3d' : '#e8f4f2');
       if (here) { g.strokeStyle = '#5ff0d0'; g.lineWidth = 2; g.globalAlpha = 0.4 + pulse * 0.6; g.beginPath(); g.arc(x, y, r + 9 + pulse * 5, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
     }
     if (flight.on && flight.space) { const [x, y] = S(flight.pos.x, flight.pos.z); _hd.set(0, 0, -1).applyQuaternion(flight.q); drawArrow(g, x, y, Math.atan2(_hd.x, -_hd.z), '#5ff0d0', 8); label(x, y + 24, 'Your ship', '', '#5ff0d0'); }
-    info.textContent = 'The ' + SYSTEM_NAME + ' system: one star, four worlds and an asteroid belt. Fly into any world with a landing zone to land there. Drag to look around.';
+    info.textContent = SYS === 'vesk' ? 'The ' + SYSTEM_NAME + ' system: one star, four worlds and an asteroid belt. Fly into any world with a landing zone to land there. Drag to look around.'
+      : SYS === 'sol' ? 'Sol, home. Fly into Earth, the blue world, to come home.' : 'The ' + SYSDEF[SYS].name + ' system. Nowhere here is safe to land. Open the galaxy map to plot your next jump.';
   } else {
     // the galaxy: two spiral arms around a bright core
     for (const s of BGSTARS) { g.fillStyle = 'rgba(220,230,255,' + (0.12 + s[2] * 0.3) + ')'; g.fillRect(s[0] * w, s[1] * h, 1, 1); }
     const core = S(0, 0), cr = 7000 * v.k, grd = g.createRadialGradient(core[0], core[1], 0, core[0], core[1], cr);
     grd.addColorStop(0, 'rgba(255,236,200,0.55)'); grd.addColorStop(0.4, 'rgba(200,170,255,0.16)'); grd.addColorStop(1, 'rgba(120,100,200,0)'); g.fillStyle = grd; g.beginPath(); g.arc(core[0], core[1], cr, 0, Math.PI * 2); g.fill();
     for (const s of GSTARS) { const [x, y] = S(s[0], s[1]); if (x < -2 || y < -2 || x > w + 2 || y > h + 2) continue; const b = Math.min(1, s[2]); g.fillStyle = s[2] > 0.92 ? 'rgba(170,200,255,' + (0.4 + b * 0.5) + ')' : s[2] > 0.6 ? 'rgba(255,226,190,' + (0.3 + b * 0.4) + ')' : 'rgba(210,214,255,' + (0.18 + b * 0.35) + ')'; const sz = v.k > 0.05 ? 2 : 1.3; g.fillRect(x, y, sz, sz); }
-    const here = SYSTEMS[0], [hx, hy] = S(GX.x, GX.z), sol = SYSTEMS[SYSTEMS.length - 1], [ox, oy] = S(GX.x + sol.dx, GX.z + sol.dz);
+    const here = curSys(), [hx, hy] = S(GX.x + here.dx, GX.z + here.dz), sol = SYSTEMS[SYSTEMS.length - 1], [ox, oy] = S(GX.x + sol.dx, GX.z + sol.dz);
     g.setLineDash([6, 6]); g.strokeStyle = 'rgba(255,155,61,0.7)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(hx, hy); g.lineTo(ox, oy); g.stroke(); g.setLineDash([]);
-    const ly = Math.round(Math.hypot(sol.dx, sol.dz)).toLocaleString();
-    if (v.k > 0.03) { g.font = '600 12px "Chakra Petch", sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ff9b3d'; g.fillText('The way home · ' + ly + ' light-years', (hx + ox) / 2, (hy + oy) / 2 - 8); }
+    const ly = Math.round(sysDist(here, sol)).toLocaleString();
+    if (ship.hyper) { g.strokeStyle = 'rgba(95,240,208,0.35)'; g.lineWidth = 1; g.setLineDash([3, 5]); g.beginPath(); g.arc(hx, hy, JUMP_RANGE * v.k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+    const sel = sysOf(MAP.sel); if (sel && sel.id !== SYS) { const [tx, ty] = S(GX.x + sel.dx, GX.z + sel.dz), ok = jumpCheck(sel).ok; g.strokeStyle = ok ? '#5ff0d0' : 'rgba(255,120,110,0.8)'; g.lineWidth = 2; g.beginPath(); g.moveTo(hx, hy); g.lineTo(tx, ty); g.stroke(); g.beginPath(); g.arc(tx, ty, 11, 0, Math.PI * 2); g.stroke(); }
+    if (v.k > 0.03 && here !== sol) { g.font = '600 12px "Chakra Petch", sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ff9b3d'; g.fillText('The way home · ' + ly + ' light-years', (hx + ox) / 2, (hy + oy) / 2 - 8); }
     const pulse = 0.5 + 0.5 * Math.sin(MAP.t / 300);
     for (const s of SYSTEMS) {
-      const [x, y] = S(GX.x + s.dx, GX.z + s.dz), c = s.here ? '#5ff0d0' : s.home ? '#ff9b3d' : '#9fb4d8';
-      g.fillStyle = c; g.beginPath(); g.arc(x, y, s.here || s.home ? 5 : 4, 0, Math.PI * 2); g.fill();
-      if (s.here) { g.strokeStyle = c; g.lineWidth = 2; g.globalAlpha = 0.4 + pulse * 0.6; g.beginPath(); g.arc(x, y, 10 + pulse * 5, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
-      if (v.k > 0.025 || s.here || s.home) { g.textAlign = 'left'; g.font = '600 12px "Chakra Petch", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.85)'; const t = s.here ? s.name + ' · you are here' : s.home ? s.name : s.name + ' · locked'; g.strokeText(t, x + 10, y + 4); g.fillStyle = c; g.fillText(t, x + 10, y + 4); }
+      const isHere = s.id === SYS, [x, y] = S(GX.x + s.dx, GX.z + s.dz), c = isHere ? '#5ff0d0' : s.home ? '#ff9b3d' : visitedSys.has(s.id) ? '#c8b8ff' : '#9fb4d8';
+      g.fillStyle = c; g.beginPath(); g.arc(x, y, isHere || s.home ? 5 : 4, 0, Math.PI * 2); g.fill();
+      if (isHere) { g.strokeStyle = c; g.lineWidth = 2; g.globalAlpha = 0.4 + pulse * 0.6; g.beginPath(); g.arc(x, y, 10 + pulse * 5, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
+      if (v.k > 0.025 || isHere || s.home) { g.textAlign = 'left'; g.font = '600 12px "Chakra Petch", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.85)'; const t = isHere ? s.name + ' · you are here' : s.name + (v.k > 0.025 ? ' · ' + Math.round(sysDist(here, s)).toLocaleString() + ' ly' : ''); g.strokeText(t, x + 10, y + 4); g.fillStyle = c; g.fillText(t, x + 10, y + 4); }
     }
-    info.textContent = (done.has('hyperdrive') ? 'You have built a Hyperdrive Core. ' : 'Other star systems need a Hyperdrive Core, made at the Assembler. ') + 'Jumping between systems comes with the journey home. Zoom out to see the whole galaxy.';
+    const sl = sysOf(MAP.sel), jc = jumpCheck(sl); document.getElementById('mapJump').disabled = !jc.ok;
+    info.textContent = sl && sl.id !== SYS ? sl.name + ' · ' + jc.d.toLocaleString() + ' light-years. ' + jc.why + '.' : 'Tap or click a star to plan a jump. ' + (ship.hyper ? 'The dashed ring shows how far one jump reaches.' : 'Jumping needs a Hyperdrive Core installed in your ship.') + ' Zoom out to see the whole galaxy.';
   }
 }
 document.querySelectorAll('#mapTabs .tab').forEach(b => b.addEventListener('click', () => setMapMode(b.dataset.m)));
 document.getElementById('closeMap').onclick = resume;
+document.getElementById('mapJump').onclick = () => { const s = sysOf(MAP.sel), jc = jumpCheck(s); if (!jc.ok) return; if (!CREATIVE) removeItem('warpcell', 1); resume(); startJump(s.id); };
+function pickSystem(cx, cy) {   // a tap on the galaxy map selects the nearest star
+  const v = MAP.views.galaxy, w = mapCv.clientWidth, h = mapCv.clientHeight; let best = null, bd = 22;
+  for (const s of SYSTEMS) { const x = (GX.x + s.dx - v.cx) * v.k + w / 2, y = (GX.z + s.dz - v.cz) * v.k + h / 2, d = Math.hypot(x - cx, y - cy); if (d < bd) { bd = d; best = s; } }
+  if (best) { MAP.sel = best.id; MAP.dirty = true; }
+}
 const zoomMap = (f, ax, ay) => {
   const v = MAP.views[MAP.mode]; if (!v) return; const w = mapCv.clientWidth, h = mapCv.clientHeight; ax = ax == null ? w / 2 : ax; ay = ay == null ? h / 2 : ay;
   const wx = v.cx + (ax - w / 2) / v.k, wz = v.cz + (ay - h / 2) / v.k; v.k = Math.max(v.min, Math.min(v.max, v.k * f));
@@ -3408,7 +3573,7 @@ document.getElementById('mapZoomIn').onclick = () => zoomMap(1.5);
 document.getElementById('mapZoomOut').onclick = () => zoomMap(1 / 1.5);
 document.getElementById('mapCentre').onclick = () => { MAP.views[MAP.mode] = defaultView(MAP.mode); MAP.dirty = true; };
 mapCv.addEventListener('wheel', e => { e.preventDefault(); const r = mapCv.getBoundingClientRect(); zoomMap(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
-mapCv.addEventListener('pointerdown', e => { try { mapCv.setPointerCapture(e.pointerId); } catch (err) {} MAP.ptrs.set(e.pointerId, [e.clientX, e.clientY]); MAP.pinch = 0; });
+mapCv.addEventListener('pointerdown', e => { try { mapCv.setPointerCapture(e.pointerId); } catch (err) {} MAP.ptrs.set(e.pointerId, [e.clientX, e.clientY]); MAP.pinch = 0; MAP.down = [e.clientX, e.clientY]; });
 mapCv.addEventListener('pointermove', e => {
   const prev = MAP.ptrs.get(e.pointerId), v = MAP.views[MAP.mode]; if (!prev || !v) return;
   if (MAP.ptrs.size === 1) { v.cx -= (e.clientX - prev[0]) / v.k; v.cz -= (e.clientY - prev[1]) / v.k; MAP.dirty = true; }
@@ -3418,7 +3583,10 @@ mapCv.addEventListener('pointermove', e => {
     if (MAP.pinch) zoomMap(d / MAP.pinch, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); MAP.pinch = d;
   }
 });
-const endPtr = e => { MAP.ptrs.delete(e.pointerId); MAP.pinch = 0; };
+const endPtr = e => {
+  if (e.type === 'pointerup' && MAP.mode === 'galaxy' && MAP.down && MAP.ptrs.size === 1 && Math.hypot(e.clientX - MAP.down[0], e.clientY - MAP.down[1]) < 8) { const r = mapCv.getBoundingClientRect(); pickSystem(e.clientX - r.left, e.clientY - r.top); }
+  MAP.ptrs.delete(e.pointerId); MAP.pinch = 0;
+};
 mapCv.addEventListener('pointerup', endPtr); mapCv.addEventListener('pointercancel', endPtr);
 window.addEventListener('resize', () => { if (!screens.map.hidden) MAP.dirty = true; });
 
@@ -3453,7 +3621,7 @@ function frame(now) {
 renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer').forEach(c => { const p = landSpot(12, 45, false); if (p) spawn(c, p); else c.respawnT = 3; });
-window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers };
+window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
