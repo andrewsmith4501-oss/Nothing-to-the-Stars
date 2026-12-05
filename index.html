@@ -2509,6 +2509,8 @@ function flightCamera(dt) {
   if (cam.first) { camera.position.copy(f.pos).addScaledVector(up, 2.75).addScaledVector(fwd, 1.4); camera.quaternion.copy(f.q); }
   else {
     const want = f.pos.clone().addScaledVector(up, 3.4).addScaledVector(fwd, -13 - Math.min(8, f.speed * 0.05));
+    // carry the camera along with the ship first, so only the swing and tilt get smoothed, never the raw speed (no snapping at pulse speed)
+    if (f.camFrom) camera.position.add(_v.copy(f.pos).sub(f.camFrom)); f.camFrom = (f.camFrom || new THREE.Vector3()).copy(f.pos);
     if (!dt || camera.position.distanceTo(want) > 60) camera.position.copy(want); else camera.position.lerp(want, Math.min(1, dt * 6));
     camera.up.copy(up); camera.lookAt(f.pos.clone().addScaledVector(up, 1.6).addScaledVector(fwd, 10));
   }
