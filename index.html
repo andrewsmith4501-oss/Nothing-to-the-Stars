@@ -273,7 +273,8 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
 (() => {
 'use strict';
 // ---------- World constants ----------
-const W = 96, D = 96, H = 48, CH = 16, WATER = 7, WATER_SURF = WATER + 0.8;
+const OLD = 96, OFF = 96;   // the first island map was 96x96; it now sits in the middle of a 288x288 world
+const W = 288, D = 288, H = 48, CH = 16, WATER = 7, WATER_SURF = WATER + 0.8;
 const AIR = 0, MOSS = 1, SOIL = 2, BASALT = 3, DUNE = 4, STALK = 5, CAP = 6, PLANKS = 7, LUMITE = 8, CRYSTAL = 9, HULL = 10, PANEL = 11, LAMP = 12, BENCH = 13, FIRE = 14, BED = 15;
 const FERRO = 16, FURNACE = 17, SOLAR = 18, GEN = 19, DRILL = 20, ASSEMBLER = 21, PAD = 22;
 const ASHSAND = 34, REDROCK = 35, SOLARITE = 36, SNOW = 37, ICE = 38, CRYOLITE = 39;
@@ -325,15 +326,17 @@ const fbm = (x, z) => (vnoise(x, z) * 0.55 + vnoise(x * 2.1, z * 2.1) * 0.3 + vn
 const smoothstep = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return sm(t); };
 
 // ---------- Terrain: an alien island with a crash crater and a crystal spire ----------
-const SPIRE = { x: 66, z: 30 };
-const SPAWN = PLANET === 'home' ? { x: 33.5, z: 60.5 } : { x: 48.5, z: 50.5 };
-const CRATER = { x: 37, z: 60 };
+const SPIRE_L = { x: 66, z: 30 }, CRATER_L = { x: 37, z: 60 };            // positions on the original island
+const SPIRE = { x: SPIRE_L.x + OFF, z: SPIRE_L.z + OFF }, CRATER = { x: CRATER_L.x + OFF, z: CRATER_L.z + OFF };
+const SPAWN = PLANET === 'home' ? { x: 33.5 + OFF, z: 60.5 + OFF } : { x: W / 2 + 0.5, z: D / 2 + 2.5 };
 // Ashfall: red dunes rising to flat-topped mesas, fading into open desert at the edge
 function ashHeight(x, z) {
   const cx = x - W / 2, cz = z - D / 2, r = Math.hypot(cx, cz);
-  let h = 10 + fbm(x * 0.035, z * 0.035) * 5 + Math.sin(x * 0.17 + fbm(x * 0.05, z * 0.05) * 6) * 1.1;
-  const m = fbm(x * 0.045 + 40, z * 0.045 - 13);
-  if (m > 0.6) h = Math.max(h, 17 + (m > 0.67 ? 6 : 0) + fbm(x * 0.2, z * 0.2) * 1.5);
+  const big = fbm(x * 0.011 + 5, z * 0.011 - 9);                // regions: open dune seas, mesa country, a deep basin
+  let h = 10 + fbm(x * 0.035, z * 0.035) * 5 + Math.sin(x * 0.17 + fbm(x * 0.05, z * 0.05) * 6) * (1.1 + Math.max(0, 0.5 - big) * 6);
+  const m = fbm(x * 0.045 + 40, z * 0.045 - 13) + (big - 0.5) * 0.35;
+  if (m > 0.6) h = Math.max(h, 17 + (m > 0.67 ? 6 : 0) + (m > 0.74 ? 7 : 0) + fbm(x * 0.2, z * 0.2) * 1.5);
+  const bas = fbm(x * 0.016 - 30, z * 0.016 + 70); if (bas > 0.66) h = Math.max(8, h - (bas - 0.66) * 60);
   h = 10 + (h - 10) * smoothstep(6, 13, r);                    // a flat landing zone in the middle
   const mask = 1 - smoothstep(0.78, 0.98, r / (W * 0.5));
   return Math.min(H - 8, Math.floor(8 + (h - 8) * mask));
@@ -342,7 +345,9 @@ function ashHeight(x, z) {
 function rimeHeight(x, z) {
   const cx = x - W / 2, cz = z - D / 2, r = Math.hypot(cx, cz);
   const d = r / (W * 0.46) + (fbm(x * 0.06 + 3, z * 0.06) - 0.5) * 0.5;
-  let h = 4 + (1 - smoothstep(0.5, 0.95, d)) * (5 + fbm(x * 0.05, z * 0.05) * 16);
+  const land = 1 - smoothstep(0.5, 0.95, d);
+  let h = 4 + land * (5 + fbm(x * 0.05, z * 0.05) * 14 + Math.max(0, fbm(x * 0.02 + 7, z * 0.02) - 0.52) * 70);   // snowy hills and a mountain range
+  const lake = fbm(x * 0.03 + 90, z * 0.03 - 40); if (land > 0.7 && lake > 0.67 && h < 20) h = WATER;              // frozen lakes inland
   const k = smoothstep(5, 11, r); h = 11 * (1 - k) + h * k;
   return Math.min(H - 8, Math.floor(h));
 }
@@ -374,9 +379,26 @@ function alienColumn(x, z, h) {
     }
   }
 }
+// your home world: new islands, rocky peaks and channels all around the original island
+function archHeight(x, z) {
+  const c = Math.max(Math.abs(x - W / 2), Math.abs(z - D / 2));
+  const near = smoothstep(56, 74, c), edge = 1 - smoothstep(118, 140, c);
+  const n = fbm(x * 0.022 + 100, z * 0.022 + 50) + (fbm(x * 0.07, z * 0.07) - 0.5) * 0.15;
+  const land = smoothstep(0.5, 0.64, n) * near * edge;
+  let h = 3 + land * (5 + fbm(x * 0.055 + 20, z * 0.055) * 12);
+  const pk = fbm(x * 0.03 + 60, z * 0.03 - 20); if (land > 0.8 && pk > 0.6) h += (pk - 0.6) * 80;
+  return Math.min(H - 8, Math.floor(h));
+}
+const inOld = (x, z) => x >= OFF && z >= OFF && x < OFF + OLD && z < OFF + OLD;
 function heightAt(x, z) {
   if (PLANET === 'ashfall') return ashHeight(x, z);
   if (PLANET === 'rime') return rimeHeight(x, z);
+  const a = archHeight(x, z);
+  return inOld(x, z) ? Math.max(a, oldHeight(x - OFF, z - OFF)) : a;
+}
+// the original island, worked out in its own 96x96 coordinates so it comes out exactly as before
+function oldHeight(x, z) {
+  const W = OLD, D = OLD, SPIRE = SPIRE_L, CRATER = CRATER_L;
   const cx = x - W / 2, cz = z - D / 2;
   const d = Math.sqrt(cx * cx + cz * cz) / (W * 0.47) + (fbm(x * 0.05 + 9, z * 0.05) - 0.5) * 0.25;
   const mask = 1 - smoothstep(0.55, 1.0, d);
@@ -394,22 +416,34 @@ const heights = new Int16Array(W * D);
 for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
   const h = heightAt(x, z); heights[x + z * W] = h;
   if (PLANET !== 'home') { alienColumn(x, z, h); continue; }
-  const kd = Math.hypot(x - CRATER.x, z - CRATER.z);
-  const rocky = (fbm(x * 0.12 + 50, z * 0.12) > 0.68 && h > WATER + 2) || h > 21 || kd < 6.5;
+  const old = inOld(x, z), hx = old ? x - OFF : x, hz = old ? z - OFF : z;   // the old island keeps its exact ore layout
+  const kd = old ? Math.hypot(hx - CRATER_L.x, hz - CRATER_L.z) : 99;
+  const rocky = (fbm(hx * 0.12 + 50, hz * 0.12) > 0.68 && h > WATER + 2) || h > 21 || kd < 6.5;
   for (let y = 0; y <= h; y++) {
     let b;
     if (y === h) b = h <= WATER + 1 ? DUNE : (rocky ? BASALT : MOSS);
     else if (y > h - 3) b = h <= WATER + 1 ? DUNE : (rocky ? BASALT : SOIL);
     else b = BASALT;
-    if (b === BASALT && y > 1 && hash3(x, y, z) < (y < h - 2 ? 0.035 : rocky && kd > 7 ? 0.05 : 0)) b = LUMITE;
+    if (b === BASALT && y > 1 && hash3(hx, y, hz) < (y < h - 2 ? 0.035 : rocky && kd > 7 ? 0.05 : 0)) b = LUMITE;
     // ferrite (rusty iron ore): the most common ore, in deep basalt and exposed seams
-    if (b === BASALT && y > 1 && hash3(x + 101, y, z - 57) < (y < h - 2 ? 0.07 : rocky && kd > 7 ? 0.06 : 0)) b = FERRO;
+    if (b === BASALT && y > 1 && hash3(hx + 101, y, hz - 57) < (y < h - 2 ? 0.07 : rocky && kd > 7 ? 0.06 : 0)) b = FERRO;
     world[idx(x, y, z)] = b;
   }
 }
 const setRaw = (x, y, z, b) => { if (x >= 0 && z >= 0 && x < W && z < D && y >= 0 && y < H) world[idx(x, y, z)] = b; };
+function plantTree(x, z) {
+  const h = heights[x + z * W]; const th = 4 + Math.floor(rng() * 3);
+  for (let y = 1; y <= th; y++) setRaw(x, h + y, z, STALK);
+  const top = h + th;
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+    if (getB(x + dx, top + 1, z + dz) === AIR) setRaw(x + dx, top + 1, z + dz, CAP);
+    if ((Math.abs(dx) === 2 || Math.abs(dz) === 2) && getB(x + dx, top, z + dz) === AIR && rng() < 0.5) setRaw(x + dx, top, z + dz, CAP);
+  }
+  setRaw(x, top + 2, z, CAP);
+}
 for (let i = 0; i < 80; i++) {
-  const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8));
+  const x = OFF + 4 + Math.floor(rng() * (OLD - 8)), z = OFF + 4 + Math.floor(rng() * (OLD - 8));
   const h = heights[x + z * W];
   if (getB(x, h, z) !== MOSS || h > 20) continue;
   if (Math.hypot(x - CRATER.x, z - CRATER.z) < 10) continue;
@@ -428,8 +462,8 @@ function crystalCluster(x, z, tall) {
   setRaw(x, h + 1, z, CRYSTAL); if (tall) setRaw(x, h + 2, z, CRYSTAL);
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (rng() < 0.4 && heights[(x + dx) + (z + dz) * W] === h) setRaw(x + dx, h + 1, z + dz, CRYSTAL);
 }
-for (let i = 0; i < 26; i++) {
-  const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8));
+for (let i = 0; i < (PLANET === 'home' ? 26 : 26 * 9); i++) {
+  const x = PLANET === 'home' ? OFF + 4 + Math.floor(rng() * (OLD - 8)) : 4 + Math.floor(rng() * (W - 8)), z = PLANET === 'home' ? OFF + 4 + Math.floor(rng() * (OLD - 8)) : 4 + Math.floor(rng() * (D - 8));
   const h = heights[x + z * W];
   if (h <= WATER + 1 || getB(x, h + 1, z) !== AIR || Math.hypot(x - CRATER.x, z - CRATER.z) < 9) continue;
   crystalCluster(x, z, rng() < 0.5);
@@ -437,7 +471,7 @@ for (let i = 0; i < 26; i++) {
 const spireTop = heights[SPIRE.x + SPIRE.z * W];
 if (PLANET === 'home') { setRaw(SPIRE.x, spireTop + 1, SPIRE.z, CRYSTAL); setRaw(SPIRE.x, spireTop + 2, SPIRE.z, CRYSTAL); setRaw(SPIRE.x, spireTop + 3, SPIRE.z, CRYSTAL); }
 // other worlds: dry stalks (some with a glowcap) and, on Rime, spikes of ice
-if (PLANET !== 'home') for (let i = 0; i < (PLANET === 'rime' ? 46 : 40); i++) {
+if (PLANET !== 'home') for (let i = 0; i < (PLANET === 'rime' ? 420 : 360); i++) {
   const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8)), h = heights[x + z * W];
   const ground = getB(x, h, z);
   if ((ground !== ASHSAND && ground !== SNOW) || getB(x, h + 1, z) !== AIR || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 9) continue;
@@ -466,6 +500,18 @@ if (PLANET === 'home') {
     if (getB(x, hh + 1, z) === AIR) setRaw(x, hh + 1, z, rng() < 0.2 ? PANEL : HULL);
   }
 }
+if (PLANET === 'home') {
+  for (let i = 0; i < 900; i++) {
+    const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8)), h = heights[x + z * W];
+    if (inOld(x - 2, z - 2) || inOld(x + 2, z + 2) || getB(x, h, z) !== MOSS || h > 20 || getB(x, h + 1, z) !== AIR) continue;
+    plantTree(x, z);
+  }
+  for (let i = 0; i < 260; i++) {
+    const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8)), h = heights[x + z * W];
+    if (inOld(x, z) || h <= WATER + 1 || getB(x, h + 1, z) !== AIR) continue;
+    crystalCluster(x, z, rng() < 0.5);
+  }
+}
 const groundY = (x, z) => { let y = H - 1; while (y > 0 && getB(Math.floor(x), y - 1, Math.floor(z)) === AIR) y--; return y + 0.01; };
 
 // ---------- Saved game ----------
@@ -475,9 +521,21 @@ const changes = new Map();   // world index -> block, everything the player chan
 let saved = null;
 try { const raw = localStorage.getItem(SAVE_KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
 const LOCAL_KEY = SAVE_KEY + '@' + PLANET;
+function migrateSmallMap(o, isHome) {
+  const mi = i => idx(i % OLD + OFF, Math.floor(i / (OLD * OLD)), Math.floor(i / OLD) % OLD + OFF);
+  if (o.changes) o.changes = o.changes.map(([i, b]) => [mi(i), b]);
+  if (o.machines) o.machines = o.machines.map(([i, st]) => [mi(i), st]);
+  if (o.pos) { o.pos[0] += OFF; o.pos[2] += OFF; }
+  if (o.spawn) { o.spawn.x += OFF; o.spawn.z += OFF; }
+  if (o.rovers) o.rovers.forEach(r => { r[0] += OFF; r[2] += OFF; });
+  const at = isHome ? o.ship && o.ship.at : o.at; if (at) { at.x += OFF; at.z += OFF; }
+  if (isHome && o.ship && o.ship.pad != null) o.ship.pad = mi(o.ship.pad);
+  o.wv = 2;
+}
+if (saved && PLANET === 'home' && saved.wv !== 2) migrateSmallMap(saved, true);
 if (saved && PLANET !== 'home') {
   let loc = null; try { loc = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (e) {}
-  loc = loc || {};
+  loc = loc || {}; if (loc.changes && loc.wv !== 2) migrateSmallMap(loc, false);
   saved.changes = loc.changes || []; saved.machines = loc.machines || []; saved.rovers = loc.rovers || []; saved.pos = loc.pos || null; saved.spawn = loc.spawn || null;
   saved.ship = Object.assign({}, saved.ship, { pad: null, at: loc.at || null });
 }
@@ -554,11 +612,11 @@ const waterCanvas = document.createElement('canvas'); waterCanvas.width = waterC
   g.putImageData(img, 0, 0);
 }
 const waterTex = new THREE.CanvasTexture(waterCanvas);
-waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(450, 450); waterTex.magFilter = THREE.NearestFilter;
+waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(800, 800); waterTex.magFilter = THREE.NearestFilter;
 const waterMat = new THREE.MeshLambertMaterial({ map: waterTex, color: 0xffffff, transparent: true, opacity: 0.78, depthWrite: false });
-const water = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), waterMat);
+const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), waterMat);
 water.rotation.x = -Math.PI / 2; water.position.set(W / 2, WATER_SURF, D / 2); water.renderOrder = 2; scene.add(water);
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshLambertMaterial({ color: 0x6d5f7a }));
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshLambertMaterial({ color: 0x6d5f7a }));
 floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 3.98, D / 2); scene.add(floor);
 // other worlds: no open sea. Ashfall has open desert past the map, Rime a frozen sea
 if (PLANET === 'ashfall') { water.visible = false; floor.material.color.setHex(0xc06a44); floor.position.y = SEA_TOP - 0.03; }
@@ -816,7 +874,8 @@ function buildChunk(cx, cz) {
   }
   const key = cx + ',' + cz;
   let mesh = chunks.get(key);
-  if (!mesh) { mesh = new THREE.Mesh(new THREE.BufferGeometry(), chunkMat); chunks.set(key, mesh); scene.add(mesh); }
+  if (!mesh) { mesh = new THREE.Mesh(new THREE.BufferGeometry(), chunkMat); mesh.userData.c = [cx, cz]; chunks.set(key, mesh); scene.add(mesh); }
+  built.add(key);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -825,7 +884,20 @@ function buildChunk(cx, cz) {
   geo.setIndex(ind); geo.computeBoundingSphere();
   mesh.geometry.dispose(); mesh.geometry = geo;
 }
-for (let cz = 0; cz < D / CH; cz++) for (let cx = 0; cx < W / CH; cx++) buildChunk(cx, cz);
+// the world is big, so chunks are built nearest-first around you a few at a time, and far ones are hidden
+const built = new Set();
+function streamChunks(budgetMs, maxR) {
+  const fx = flight && flight.on, px = fx ? flight.pos.x : player.pos.x, pz = fx ? flight.pos.z : player.pos.z;
+  const R = Math.min(maxR || 360, scene.fog.far + 20);
+  for (const m of chunks.values()) { const c = m.userData.c; m.visible = Math.hypot(c[0] * CH + 8 - px, c[1] * CH + 8 - pz) < R + 12; }
+  const t0 = performance.now(), rc = Math.ceil(R / CH) + 1, c0x = Math.floor(px / CH), c0z = Math.floor(pz / CH), list = [];
+  for (let dz = -rc; dz <= rc; dz++) for (let dx = -rc; dx <= rc; dx++) {
+    const cx = c0x + dx, cz = c0z + dz; if (cx < 0 || cz < 0 || cx >= W / CH || cz >= D / CH || built.has(cx + ',' + cz)) continue;
+    const d = Math.hypot(cx * CH + 8 - px, cz * CH + 8 - pz); if (d < R + 12) list.push([d, cx, cz]);
+  }
+  list.sort((a, b) => a[0] - b[0]);
+  for (const [, cx, cz] of list) { buildChunk(cx, cz); if (performance.now() - t0 > budgetMs) break; }
+}
 dirty.clear();
 function setBlock(x, y, z, b) {
   if (x < 0 || z < 0 || x >= W || z >= D || y < 0 || y >= H) return;
@@ -1476,7 +1548,7 @@ function save() {
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
-      rovers: rovers.map(r => [r.pos.x, r.pos.y, r.pos.z, r.yaw, r.fuel, r.kind]), at: ship.at,
+      rovers: rovers.map(r => [r.pos.x, r.pos.y, r.pos.z, r.yaw, r.fuel, r.kind]), at: ship.at, wv: 2,
     };
     const shipG = { installed: ship.installed, launched: ship.launched, fuel: ship.fuel };
     if (PLANET === 'home') localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(glob, local, { ship: Object.assign(shipG, { pad: ship.pad, at: ship.at }) })));
@@ -2481,7 +2553,7 @@ function updateFlight(dt) {
         if (f.bumpT <= 0 && f.speed > 14) { SND.thump(); toast('Pull up!', 'warn'); f.bumpT = 1.5; } f.speed *= Math.pow(0.4, dt);
       }
       const dx = f.pos.x - W / 2, dz = f.pos.z - D / 2;
-      if (Math.hypot(dx, dz) > 380) { const want = Math.atan2(dx, dz); const cur = new THREE.Euler().setFromQuaternion(f.q, 'YXZ'); f.q.slerp(_q.setFromEuler(_e.set(cur.x, want, 0, 'YXZ')), Math.min(1, dt * 0.8)); if (f.bumpT <= 0) { toast(PCFG.far); f.bumpT = 4; } }
+      if (Math.hypot(dx, dz) > 470) { const want = Math.atan2(dx, dz); const cur = new THREE.Euler().setFromQuaternion(f.q, 'YXZ'); f.q.slerp(_q.setFromEuler(_e.set(cur.x, want, 0, 'YXZ')), Math.min(1, dt * 0.8)); if (f.bumpT <= 0) { toast(PCFG.far); f.bumpT = 4; } }
       if (f.pos.y > 150) enterSpace();
     } else {
       for (const P of PLANETS) {
@@ -2960,6 +3032,7 @@ if (saved && saved.rovers) saved.rovers.forEach(r => spawnRover(r[0], r[1], r[2]
 if (PLANET !== 'home' && !(saved && saved.pos) && !flight.on) { if (!ship.at) ship.at = shipParkSpot(SPAWN.x, SPAWN.z + 6); const b = besideShip(); player.pos.set(b[0], b[1], b[2]); player.spawn = { x: b[0], y: b[1], z: b[2] }; updateShipModel(); }
 
 // ---------- Main loop ----------
+streamChunks(1e9, 60);   // the area around you is ready before the first frame
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -2970,7 +3043,8 @@ function frame(now) {
   else { animateHero(0, false); updateCamera(); updateWorld(0); }
   pressed.clear();
   let budget = 0;
-  for (const k of dirty) { if (budget++ >= 3) break; dirty.delete(k); const [cx, cz] = k.split(',').map(Number); buildChunk(cx, cz); }
+  streamChunks(IS_TOUCH ? 4 : 6);
+  for (const k of dirty) { if (!built.has(k)) { dirty.delete(k); continue; } if (budget++ >= 3) break; dirty.delete(k); const [cx, cz] = k.split(',').map(Number); buildChunk(cx, cz); }
   const st = player.stamina / 100;
   stamFg.style.strokeDashoffset = CIRC * (1 - st);
   stamEl.style.opacity = st >= 0.999 ? 0 : 1;
