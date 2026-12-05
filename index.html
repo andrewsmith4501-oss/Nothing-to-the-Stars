@@ -2412,7 +2412,7 @@ function updateCreatures(dt) {
         if (dist < c.hw + 0.9 && Math.abs(toP.y) < 1.6 && c.attackCD <= 0) { hurtPlayer(1, c.pos, 'a ' + S.name); c.attackCD = 1.3; }
       }
       else if (c.fleeT > 0) { dir = toP.clone().setY(0).normalize().negate(); speed = S.flee || 5.5; }
-      else if (c.wanderT <= 0) { c.wanderT = 2 + rand() * 4; if (rand() < 0.3) SND.grazer(c.pos); if (rand() < 0.35) c.dir = null; else { const a = rand() * Math.PI * 2; c.dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); } dir = c.dir; }
+      else if (c.wanderT <= 0) { c.wanderT = 2 + rand() * 4; if (rand() < 0.3) SND.grazer(c.pos, c); if (rand() < 0.35) c.dir = null; else { const a = rand() * Math.PI * 2; c.dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); } dir = c.dir; }
       if (dir && c.fleeT <= 0 && c.angryT <= 0) speed = S.walk || 1.6;
       if (dir) {
         const ahead = groundY(c.pos.x + dir.x * 1.2, c.pos.z + dir.z * 1.2);
@@ -3845,137 +3845,310 @@ window.addEventListener('pagehide', () => { if (!saveBlocked) _save(); });
 
 // ---------- Sound: a small Web Audio synth for music and effects (everything is generated, no audio files) ----------
 const SND = (() => {
-  let ac = null, master, musicBus, sfxBus, verb, noiseBuf, rainGain, windGain;
+  // Everything here is synthesized live with Web Audio: an original score, ambience and effects. No audio files.
+  let meter = null, ac = null, master, musicBus, sfxBus, ambBus, uiBus, worldLP, roomSend, hall, room, noiseBuf, pinkBuf, brownBuf;
   let musicVol = 0.6, sfxVol = 0.8;
   try { const v = JSON.parse(localStorage.getItem('fnts-audio') || 'null'); if (v) { musicVol = v.m; sfxVol = v.s; } } catch (e) {}
   const T = () => ac.currentTime;
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  // a stereo impulse response: early reflections, then a tail whose highs die away faster than its lows
+  function makeIR(sec, decay, damp, pre, early) {
+    const sr = ac.sampleRate, len = Math.floor(sr * sec), ir = ac.createBuffer(2, len, sr), p0 = Math.floor(sr * pre);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch); let y = 0;
+      for (let i = p0; i < len; i++) { const t = (i - p0) / (len - p0), a = 0.9 - (0.9 - damp) * t; y += a * ((Math.random() * 2 - 1) - y); d[i] = y * Math.pow(1 - t, decay); }
+      for (let k = 0; k < early; k++) { const at = p0 + Math.floor(sr * rnd(0.004, 0.07)); if (at < len) d[at] += rnd(-0.6, 0.6) * (1 - k / early); }
+    }
+    return ir;
+  }
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    try { ac = new AC(); } catch (e) { ac = null; return; }
-    master = ac.createGain(); master.gain.value = 0.9;
-    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
-    master.connect(comp); comp.connect(ac.destination);
-    musicBus = ac.createGain(); sfxBus = ac.createGain(); musicBus.connect(master); sfxBus.connect(master);
-    // long generated reverb tail gives everything that wide, spacey feel
-    verb = ac.createConvolver(); const len = Math.floor(ac.sampleRate * 4.5), ir = ac.createBuffer(2, len, ac.sampleRate);
-    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
-    verb.buffer = ir; const vOut = ac.createGain(); vOut.gain.value = 0.6; verb.connect(vOut); vOut.connect(master);
-    const mSend = ac.createGain(); mSend.gain.value = 0.9; musicBus.connect(mSend); mSend.connect(verb);
-    const sSend = ac.createGain(); sSend.gain.value = 0.18; sfxBus.connect(sSend); sSend.connect(verb);
-    noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    const loop = (freq, type, q) => { const s = ac.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = ac.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(sfxBus); s.start(); return g; };
-    windGain = loop(320, 'lowpass', 0.6); rainGain = loop(2800, 'bandpass', 0.45);
-    applyVol();
+    try { ac = new AC({ latencyHint: 'interactive' }); } catch (e) { try { ac = new AC(); } catch (e2) { ac = null; return; } }
+    // master: gentle EQ, a glue compressor and a limiter
+    master = ac.createGain(); master.gain.value = 0.85;
+    const lo = ac.createBiquadFilter(); lo.type = 'lowshelf'; lo.frequency.value = 110; lo.gain.value = 2.5;
+    const hi = ac.createBiquadFilter(); hi.type = 'highshelf'; hi.frequency.value = 9000; hi.gain.value = 1.5;
+    const glue = ac.createDynamicsCompressor(); glue.threshold.value = -20; glue.ratio.value = 3; glue.attack.value = 0.012; glue.release.value = 0.25; glue.knee.value = 8;
+    const lim = ac.createDynamicsCompressor(); lim.threshold.value = -3; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.08; lim.knee.value = 0;
+    master.connect(lo); lo.connect(hi); hi.connect(glue); glue.connect(lim); lim.connect(ac.destination);
+    meter = ac.createAnalyser(); meter.fftSize = 2048; lim.connect(meter);
+    if (window.__recAudio) { const d = ac.createMediaStreamDestination(); lim.connect(d); window.__recAudio(d.stream); }
+    // a big soft hall for the music, and a room for the world that grows in caves and shrinks in the open
+    hall = ac.createConvolver(); hall.buffer = makeIR(5.5, 2.6, 0.18, 0.03, 10); const hallOut = ac.createGain(); hallOut.gain.value = 0.55; hall.connect(hallOut); hallOut.connect(master);
+    room = ac.createConvolver(); room.buffer = makeIR(2.2, 3.2, 0.3, 0.012, 16); const roomOut = ac.createGain(); roomOut.gain.value = 0.7; room.connect(roomOut); roomOut.connect(master);
+    musicBus = ac.createGain(); musicBus.connect(master); const mSend = ac.createGain(); mSend.gain.value = 0.8; musicBus.connect(mSend); mSend.connect(hall);
+    worldLP = ac.createBiquadFilter(); worldLP.type = 'lowpass'; worldLP.frequency.value = 20000; worldLP.Q.value = 0.5; worldLP.connect(master);
+    roomSend = ac.createGain(); roomSend.gain.value = 0.15; worldLP.connect(roomSend); roomSend.connect(room);
+    sfxBus = ac.createGain(); sfxBus.connect(worldLP); ambBus = ac.createGain(); ambBus.connect(worldLP);
+    uiBus = ac.createGain(); uiBus.connect(master);
+    // white, pink and brown noise for wind, rain, surf and textures
+    const sr = ac.sampleRate, n = sr * 3; noiseBuf = ac.createBuffer(1, n, sr); pinkBuf = ac.createBuffer(1, n, sr); brownBuf = ac.createBuffer(1, n, sr);
+    const W = noiseBuf.getChannelData(0), P = pinkBuf.getChannelData(0), B = brownBuf.getChannelData(0); let b0 = 0, b1 = 0, b2 = 0, br = 0;
+    for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; W[i] = w; b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527; P[i] = (b0 + b1 + b2 + w * 0.1848) * 0.18; br = (br + 0.02 * w) / 1.02; B[i] = br * 3.2; }
+    initAmb(); applyVol();
   }
-  function applyVol() { if (!ac) return; musicBus.gain.value = musicVol * 0.55; sfxBus.gain.value = sfxVol; }
+  function applyVol() { if (!ac) return; musicBus.gain.value = musicVol * 0.6; sfxBus.gain.value = sfxVol; ambBus.gain.value = sfxVol; uiBus.gain.value = sfxVol * 0.9; }
   function setVol(m, s) { musicVol = m; sfxVol = s; applyVol(); try { localStorage.setItem('fnts-audio', JSON.stringify({ m, s })); } catch (e) {} }
-  function tone({ f = 440, f2, type = 'sine', a = 0.005, d = 0.2, v = 0.3, when = 0, bus, detune = 0, filter }) {
-    if (!ac) return;
+  // a sound placed in the world: HRTF panning, distance falloff, muffled behind you a little
+  function at(pos) {
+    if (!pos) return sfxBus;
+    const p = ac.createPanner(); p.panningModel = IS_TOUCH ? 'equalpower' : 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2.5; p.maxDistance = 80; p.rolloffFactor = 1.3;
+    if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z);
+    p.connect(sfxBus); return p;
+  }
+  const far = pos => pos && pos.distanceTo(camera.position) > 70;
+  function env(g, t, a, d, v, curve) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, v), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
+  function tone({ f = 440, f2, type = 'sine', a = 0.005, d = 0.2, v = 0.3, when = 0, bus, detune = 0, filter, q = 0.7, pos }) {
+    if (!ac || far(pos)) return;
     const t = T() + when, o = ac.createOscillator(), g = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + a + d); o.detune.value = detune;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, v), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
-    let n = o; if (filter) { const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = filter; o.connect(fl); n = fl; }
-    n.connect(g); g.connect(bus || sfxBus); o.start(t); o.stop(t + a + d + 0.05);
+    env(g, t, a, d, v);
+    let n = o; if (filter) { const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = filter; fl.Q.value = q; o.connect(fl); n = fl; }
+    n.connect(g); g.connect(bus || at(pos)); o.start(t); o.stop(t + a + d + 0.05);
   }
-  function noise({ f = 1000, f2, type = 'bandpass', q = 1, a = 0.002, d = 0.1, v = 0.3, when = 0 }) {
-    if (!ac) return;
-    const t = T() + when, s = ac.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = 0.8 + Math.random() * 0.4;
+  function noise({ f = 1000, f2, type = 'bandpass', q = 1, a = 0.002, d = 0.1, v = 0.3, when = 0, buf, bus, pos, rate }) {
+    if (!ac || far(pos)) return;
+    const t = T() + when, s = ac.createBufferSource(); s.buffer = buf || noiseBuf; s.playbackRate.value = rate || (0.8 + Math.random() * 0.4);
     const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + a + d); fl.Q.value = q;
-    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, v), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
-    s.connect(fl); fl.connect(g); g.connect(sfxBus); s.start(t, Math.random() * 1.5); s.stop(t + a + d + 0.05);
+    const g = ac.createGain(); env(g, t, a, d, v);
+    s.connect(fl); fl.connect(g); g.connect(bus || at(pos)); s.start(t, Math.random() * 2); s.stop(t + a + d + 0.05);
   }
-  const att = p => Math.max(0, 1 - p.distanceTo(player.pos) / 24);
-  // every block material has its own footstep and mining sound
-  const MAT = { soft: { f: 520, q: 0.8, v: 0.2 }, stone: { f: 1500, q: 1.3, v: 0.22 }, sand: { f: 3000, q: 0.6, v: 0.13 }, wood: { f: 720, q: 3, v: 0.24 }, metal: { f: 2300, q: 6, v: 0.16, ring: 900 }, glass: { f: 3600, q: 8, v: 0.14, ring: 2500 }, fungus: { f: 360, q: 1, v: 0.22 } };
-  const matOf = b => (b === MOSS || b === SOIL) ? 'soft' : b === DUNE ? 'sand' : (b === STALK || b === PLANKS || b === BENCH || b === BED) ? 'wood' : b === CAP ? 'fungus'
-    : (b === CRYSTAL || b === LAMP || b === GLASS || b === STRIP) ? 'glass' : (b === HULL || b === PANEL || b === PLATE || b === LADDER || isDoor(b) || MACHINES.has(b)) ? 'metal' : b >= PAINT_W && b <= PAINT_K ? 'wood' : 'stone';
-  function hit(b, loud = 1, when = 0) { const m = MAT[matOf(b)]; noise({ f: m.f * (0.9 + Math.random() * 0.2), q: m.q, d: m.ring ? 0.1 : 0.07, v: m.v * loud, when }); if (m.ring) tone({ f: m.ring * (0.95 + Math.random() * 0.1), type: 'triangle', d: 0.3, v: 0.05 * loud, when }); }
-  function step(b) { if (!ac || b === AIR) return; const m = MAT[matOf(b)]; noise({ f: m.f * 0.7 * (0.85 + Math.random() * 0.3), q: m.q * 0.7, d: 0.06, v: m.v * 0.5 }); if (m.ring) tone({ f: 480 + Math.random() * 80, type: 'triangle', d: 0.12, v: 0.02 }); }
-  const brk = b => { hit(b, 1.3); hit(b, 1.0, 0.035); hit(b, 0.8, 0.08); tone({ f: 140, f2: 60, d: 0.15, v: 0.18 }); };
-  const place = b => { tone({ f: 190, f2: 90, d: 0.12, v: 0.25 }); hit(b, 0.7); };
-  const pickup = () => { tone({ f: 760, f2: 1400, type: 'triangle', d: 0.07, v: 0.07, when: 0.05 }); tone({ f: 1140, f2: 2100, type: 'triangle', d: 0.08, v: 0.06, when: 0.11 }); };
-  const hurt = () => { noise({ f: 280, type: 'lowpass', d: 0.18, v: 0.5 }); tone({ f: 880, type: 'square', d: 0.1, v: 0.05, filter: 2200 }); tone({ f: 660, type: 'square', d: 0.12, v: 0.05, filter: 2200, when: 0.13 }); };
-  const eat = () => { [0, 0.13, 0.26].forEach(w => noise({ f: 1300 + Math.random() * 400, q: 2, d: 0.06, v: 0.2, when: w })); tone({ f: 320, f2: 170, d: 0.14, v: 0.12, when: 0.4 }); };
-  const craft = () => [523, 659, 784, 1047].forEach((f, i) => tone({ f, type: 'triangle', d: 0.22, v: 0.07, when: i * 0.055 }));
-  const goal = () => [[784, 0], [1175, 0.09], [1568, 0.18]].forEach(([f, w]) => { tone({ f, d: 1.4, v: 0.08, when: w }); tone({ f: f * 2.01, d: 0.6, v: 0.015, when: w }); });
-  const click = () => tone({ f: 1250, type: 'triangle', d: 0.03, v: 0.045 });
-  const warn = () => [0, 0.22, 0.44].forEach(w => { tone({ f: 660, type: 'square', d: 0.09, v: 0.045, filter: 1800, when: w }); tone({ f: 990, type: 'square', d: 0.09, v: 0.04, filter: 1800, when: w + 0.1 }); });
-  const swing = () => noise({ f: 700, f2: 2600, q: 1.5, d: 0.12, v: 0.06 });
-  const splash = () => { noise({ f: 1800, f2: 350, type: 'lowpass', d: 0.45, v: 0.3 }); noise({ f: 3000, q: 0.8, d: 0.25, v: 0.08, when: 0.05 }); };
-  const mite = p => { const a = att(p); if (a <= 0.05) return; [0, 0.05, 0.1].forEach(w => noise({ f: 3800 + Math.random() * 1500, q: 12, d: 0.035, v: 0.09 * a, when: w })); };
-  const miteDie = () => { noise({ f: 3200, type: 'highpass', d: 0.35, v: 0.22 }); for (let i = 0; i < 6; i++) tone({ f: 1800 + Math.random() * 2400, d: 0.25 + Math.random() * 0.3, v: 0.035, when: Math.random() * 0.12 }); };
-  const grazer = p => { const a = att(p); if (a <= 0.05) return; tone({ f: 210, f2: 170, d: 0.38, v: 0.09 * a, filter: 900, type: 'triangle' }); tone({ f: 250, f2: 200, d: 0.3, v: 0.07 * a, filter: 900, type: 'triangle', when: 0.42 }); };
-  const thump = () => tone({ f: 120, f2: 50, d: 0.25, v: 0.3 });
-  const drill = m => { const a = att(new THREE.Vector3(m.x, m.y, m.z)); if (a > 0.05) { noise({ f: 900, q: 4, d: 0.12, v: 0.12 * a }); tone({ f: 180, type: 'sawtooth', d: 0.15, v: 0.04 * a, filter: 600 }); } };
-  const launch = () => { if (!ac) return; noise({ f: 160, type: 'lowpass', a: 1.5, d: 8, v: 0.7 }); tone({ f: 38, f2: 90, type: 'sawtooth', a: 1.2, d: 8, v: 0.18, filter: 320 }); noise({ f: 900, f2: 300, q: 0.7, a: 2, d: 6, v: 0.15, when: 1.4 }); };
-  const sleepy = () => [0, 0.5, 1.0].forEach((w, i) => tone({ f: mtof(62 + [0, 4, 7][i]), d: 2.2, v: 0.06, when: w, bus: musicBus }));
+  // FM voice: a carrier and a modulator, for mallets, keys and bells
+  function fm({ f, ratio = 2, index = 2, a = 0.004, d = 1.2, v = 0.1, when = 0, bus, idxDecay = 0.4, pan = 0 }) {
+    if (!ac) return;
+    const t = T() + when, c = ac.createOscillator(), m = ac.createOscillator(), mg = ac.createGain(), g = ac.createGain();
+    c.frequency.value = f; m.frequency.value = f * ratio;
+    mg.gain.setValueAtTime(f * index, t); mg.gain.exponentialRampToValueAtTime(Math.max(0.01, f * index * 0.05), t + idxDecay);
+    m.connect(mg); mg.connect(c.frequency); env(g, t, a, d, v);
+    let out = g; if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; g.connect(p); out = p; }
+    c.connect(g); out.connect(bus || musicBus); c.start(t); m.start(t); c.stop(t + a + d + 0.1); m.stop(t + a + d + 0.1);
+  }
+  // ---------- effects ----------
+  const MAT = {
+    soft: { f: 480, q: 0.7, v: 0.2, thud: 0.16 }, stone: { f: 1600, q: 1.2, v: 0.2, thud: 0.12 }, sand: { f: 3200, q: 0.5, v: 0.12, thud: 0.06, grains: 1 }, wood: { f: 700, q: 2.6, v: 0.22, thud: 0.18 },
+    metal: { f: 2300, q: 6, v: 0.15, ring: 900, thud: 0.1 }, glass: { f: 3600, q: 8, v: 0.13, ring: 2500, thud: 0.04 }, fungus: { f: 340, q: 1, v: 0.2, thud: 0.14 },
+    snow: { f: 2400, q: 0.6, v: 0.16, thud: 0.08, grains: 1 }, ice: { f: 4200, q: 4, v: 0.12, ring: 3100, thud: 0.06 }, leaf: { f: 2600, q: 0.6, v: 0.14, thud: 0.04, grains: 1 },
+  };
+  const matOf = b => (b === MOSS || b === SOIL || b === AMBERGRASS || b === MYCEL) ? 'soft' : (b === DUNE || b === ASHSAND || b === SALT) ? 'sand' : (b === STALK || b === PLANKS || b === BENCH || b === BED) ? 'wood' : b === CAP ? 'fungus'
+    : b === SNOW ? 'snow' : b === ICE ? 'ice' : (b === FROSTLEAF || b === GOLDLEAF) ? 'leaf'
+    : (b === CRYSTAL || b === LAMP || b === GLASS || b === STRIP || b === CRYOLITE) ? 'glass' : (b === HULL || b === PANEL || b === PLATE || b === LADDER || isDoor(b) || MACHINES.has(b)) ? 'metal' : b >= PAINT_W && b <= PAINT_K ? 'wood' : 'stone';
+  function hit(b, loud = 1, when = 0) {
+    const m = MAT[matOf(b)];
+    noise({ f: 6000, type: 'highpass', q: 0.7, d: 0.012, v: 0.06 * loud, when });                                   // the tool's tick
+    noise({ f: m.f * rnd(0.85, 1.15), q: m.q, d: m.ring ? 0.11 : 0.075, v: m.v * loud, when });                    // the material
+    tone({ f: rnd(110, 150), f2: 55, d: 0.07, v: m.thud * loud, when });                                              // body thump
+    if (m.ring) tone({ f: m.ring * rnd(0.95, 1.05), type: 'triangle', d: 0.35, v: 0.045 * loud, when });
+  }
+  function step(b) {
+    if (!ac || b === AIR) return; const m = MAT[matOf(b)], uw = player.pos.y + 0.7 < WATER_SURF;
+    if (uw) { noise({ f: 500, type: 'lowpass', d: 0.15, v: 0.12 }); return; }
+    tone({ f: rnd(70, 95), f2: 45, d: 0.06, v: m.thud * 0.8 });
+    if (m.grains) for (let i = 0; i < 4; i++) noise({ f: m.f * rnd(0.7, 1.3), q: m.q, d: 0.025, v: m.v * 0.35, when: i * rnd(0.012, 0.025) });
+    else noise({ f: m.f * 0.7 * rnd(0.85, 1.15), q: m.q * 0.7, d: 0.055, v: m.v * 0.5 });
+    if (m.ring) tone({ f: rnd(460, 560), type: 'triangle', d: 0.12, v: 0.018 });
+  }
+  const brk = b => { const m = MAT[matOf(b)]; hit(b, 1.3); hit(b, 0.9, 0.04); tone({ f: 150, f2: 50, d: 0.2, v: 0.2 }); for (let i = 0; i < 7; i++) noise({ f: m.f * rnd(0.8, 1.6), q: m.q + 1, d: 0.03, v: m.v * 0.3, when: 0.06 + i * rnd(0.015, 0.04) }); };
+  const place = b => { tone({ f: 200, f2: 85, d: 0.13, v: 0.26 }); hit(b, 0.6); noise({ f: 400, type: 'lowpass', d: 0.08, v: 0.08 }); };
+  const ui = (o) => tone(Object.assign({ bus: uiBus }, o));
+  const pickup = () => { ui({ f: 760, f2: 1400, type: 'triangle', d: 0.07, v: 0.06, when: 0.04 }); ui({ f: 1140, f2: 2100, type: 'sine', d: 0.1, v: 0.05, when: 0.1 }); };
+  const hurt = () => { noise({ f: 260, type: 'lowpass', d: 0.2, v: 0.5, bus: uiBus }); tone({ f: 90, f2: 40, d: 0.25, v: 0.35, bus: uiBus }); ui({ f: 880, type: 'square', d: 0.08, v: 0.035, filter: 2000 }); ui({ f: 660, type: 'square', d: 0.1, v: 0.035, filter: 2000, when: 0.12 }); };
+  const eat = () => { [0, 0.14, 0.28].forEach(w => { noise({ f: rnd(1200, 1700), q: 2, d: 0.05, v: 0.18, when: w, bus: uiBus }); noise({ f: 500, type: 'lowpass', d: 0.05, v: 0.1, when: w + 0.02, bus: uiBus }); }); ui({ f: 320, f2: 170, d: 0.14, v: 0.1, when: 0.42 }); };
+  const craft = () => { [523, 659, 784, 1047].forEach((f, i) => fm({ f, ratio: 3, index: 1.2, d: 0.5, v: 0.05, when: i * 0.055, bus: uiBus, pan: -0.3 + i * 0.2 })); noise({ f: 2500, q: 2, d: 0.06, v: 0.05, bus: uiBus }); };
+  const goal = () => [[784, 0], [1175, 0.09], [1568, 0.18]].forEach(([f, w], i) => { fm({ f, ratio: 3.5, index: 1.5, d: 1.8, v: 0.07, when: w, bus: uiBus, pan: -0.4 + i * 0.4 }); fm({ f: f / 2, ratio: 2, index: 0.6, d: 1.4, v: 0.04, when: w, bus: uiBus }); });
+  const click = () => { ui({ f: 1250, type: 'triangle', d: 0.025, v: 0.04 }); noise({ f: 5000, type: 'highpass', d: 0.008, v: 0.03, bus: uiBus }); };
+  const warn = () => [0, 0.22, 0.44].forEach(w => { ui({ f: 660, type: 'square', d: 0.09, v: 0.04, filter: 1800, when: w }); ui({ f: 990, type: 'square', d: 0.09, v: 0.035, filter: 1800, when: w + 0.1 }); });
+  const swing = () => noise({ f: 600, f2: 2800, q: 1.4, a: 0.02, d: 0.12, v: 0.07, bus: uiBus });
+  const splash = () => { noise({ f: 2000, f2: 300, type: 'lowpass', d: 0.5, v: 0.32 }); noise({ f: 3200, q: 0.8, d: 0.3, v: 0.08, when: 0.05 }); for (let i = 0; i < 6; i++) tone({ f: rnd(900, 2200), f2: rnd(1800, 3500), d: 0.05, v: 0.02, when: 0.1 + i * rnd(0.03, 0.08) }); };
+  const mite = p => { if (!ac) return; const o = at(p); for (let i = 0; i < 4; i++) noise({ f: rnd(3500, 5500), q: 12, d: 0.03, v: 0.1, when: i * rnd(0.03, 0.06), bus: o }); tone({ f: rnd(1800, 2600), f2: rnd(900, 1200), type: 'sawtooth', d: 0.12, v: 0.015, filter: 3000, bus: o, when: 0.05 }); };
+  const miteDie = () => { noise({ f: 3200, type: 'highpass', d: 0.35, v: 0.22 }); for (let i = 0; i < 6; i++) tone({ f: rnd(1800, 4200), d: rnd(0.25, 0.55), v: 0.03, when: Math.random() * 0.12 }); };
+  // creature voices: a buzzy source through two vocal formants, shaped per body type
+  function voice(o, f0, f1, dur, F1, F2, v, when = 0, vib = 0) {
+    const t = T() + when, src = ac.createOscillator(), g = ac.createGain(), a1 = ac.createBiquadFilter(), a2 = ac.createBiquadFilter(), mix = ac.createGain();
+    src.type = 'sawtooth'; src.frequency.setValueAtTime(f0, t); src.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    if (vib) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = vib; lg.gain.value = f0 * 0.04; l.connect(lg); lg.connect(src.frequency); l.start(t); l.stop(t + dur + 0.1); }
+    a1.type = a2.type = 'bandpass'; a1.frequency.value = F1; a2.frequency.value = F2; a1.Q.value = 6; a2.Q.value = 8;
+    src.connect(a1); src.connect(a2); a1.connect(mix); a2.connect(mix); mix.connect(g); g.connect(o);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + dur * 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.start(t); src.stop(t + dur + 0.05);
+  }
+  const grazer = (p, c) => {
+    if (!ac || far(p)) return; const o = at(p), body = c && c.sp ? c.sp.body : 'grazer', s = c && c.sp ? (c.sp.name.length % 5) * 0.06 : 0;
+    if (body === 'flyer') { for (let i = 0; i < 3; i++) tone({ f: 2200 * (1 + s), f2: 3200 * (1 + s), d: 0.07, v: 0.05, when: i * 0.11, bus: o, type: 'sine' }); return; }
+    if (body === 'puff') { voice(o, 520 * (1 + s), 380, 0.18, 700, 1700, 0.25); voice(o, 560 * (1 + s), 420, 0.14, 700, 1800, 0.2, 0.22); return; }
+    if (body === 'tusker') { voice(o, 75 * (1 + s), 55, 0.9, 380, 900, 0.5, 0, 9); return; }
+    if (body === 'loper') { voice(o, 260 * (1 + s), 340, 0.35, 600, 1300, 0.3); voice(o, 330, 250, 0.4, 600, 1200, 0.25, 0.38); return; }
+    voice(o, 150, 118, 0.55, 520, 1050, 0.35, 0, 4); voice(o, 168, 130, 0.45, 520, 1000, 0.28, 0.6, 4);
+  };
+  const thump = () => { tone({ f: 120, f2: 45, d: 0.28, v: 0.32 }); noise({ f: 300, type: 'lowpass', d: 0.12, v: 0.15 }); };
+  const drill = m => { const p = new THREE.Vector3(m.x + 0.5, m.y + 0.5, m.z + 0.5); if (far(p)) return; const o = at(p); noise({ f: 900, q: 4, d: 0.12, v: 0.14, bus: o }); tone({ f: 180, type: 'sawtooth', d: 0.15, v: 0.05, filter: 600, bus: o }); noise({ f: 5000, type: 'highpass', d: 0.05, v: 0.03, bus: o, when: 0.06 }); };
+  const launch = () => { if (!ac) return; noise({ f: 160, type: 'lowpass', a: 1.5, d: 8, v: 0.7, buf: brownBuf }); tone({ f: 38, f2: 90, type: 'sawtooth', a: 1.2, d: 8, v: 0.18, filter: 320 }); noise({ f: 900, f2: 300, q: 0.7, a: 2, d: 6, v: 0.15, when: 1.4 }); noise({ f: 60, type: 'lowpass', a: 0.6, d: 5, v: 0.5, buf: brownBuf, when: 0.4 }); };
+  const sleepy = () => [0, 0.5, 1.0].forEach((w, i) => fm({ f: mtof(62 + [0, 4, 7][i]), ratio: 2, index: 0.8, d: 2.6, v: 0.06, when: w }));
+  const door = open => { noise({ f: open ? 900 : 1400, f2: open ? 2200 : 600, type: 'bandpass', q: 2, a: 0.02, d: 0.28, v: 0.18 }); tone({ f: open ? 330 : 440, f2: open ? 440 : 300, type: 'triangle', d: 0.2, v: 0.05 }); tone({ f: 120, d: 0.1, v: 0.14, when: 0.26 }); noise({ f: 6000, type: 'highpass', d: 0.4, v: 0.02, a: 0.05 }); };
 
-  // ---- music: an original slow ambient piece now and then, with quiet stretches in between ----
-  const SCALES = { day: [0, 2, 4, 7, 9, 11, 14, 16], night: [0, 2, 3, 7, 8, 10, 12, 15] };
-  const CHORDS = [[0, 2, 4], [3, 5, 7], [1, 4, 6], [2, 4, 7]];
-  let state = 'gap', musicT = 6, nextNote = 0, padT = 0, root = 50, piece = null;
-  function pad(notes, dur) {
-    const t = T();
-    notes.forEach(m => [-8, 8].forEach(dt => {
+  // ---------- ambience: wind with gusts, rain, surf, and creatures of the day and night ----------
+  let A = null;
+  function initAmb() {
+    const loop = (buf, type, f, q, rate = 1) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ac.createGain(); g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(ambBus); s.start(0, Math.random() * 2); return { fl, g }; };
+    A = {
+      wind: loop(pinkBuf, 'bandpass', 400, 0.7), windHi: loop(noiseBuf, 'bandpass', 2400, 3, 0.9),
+      rain: loop(noiseBuf, 'bandpass', 3000, 0.5), rainLo: loop(pinkBuf, 'lowpass', 900, 0.5),
+      surf: loop(brownBuf, 'lowpass', 500, 0.6), rumble: loop(brownBuf, 'lowpass', 90, 0.8),
+      gust: 0, gustT: 0, chirpT: 2, dripT: 3, thunderT: 8, surfPh: 0,
+    };
+  }
+  function bird(o) { const base = rnd(2200, 3800), n = 2 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) { const f = base * rnd(0.8, 1.25); tone({ f, f2: f * rnd(0.7, 1.4), d: rnd(0.05, 0.12), v: rnd(0.02, 0.04), when: i * rnd(0.08, 0.16), bus: o }); } }
+  function insect(o) { const f = rnd(4500, 6500); for (let i = 0; i < 6; i++) tone({ f, d: 0.018, v: 0.012, when: i * 0.035, bus: o, type: 'triangle' }); }
+  function cricket(o) { const f = rnd(3800, 4600); for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) tone({ f, d: 0.012, v: 0.014, when: k * 0.3 + i * 0.022, bus: o }); }
+  function chime(o) { fm({ f: rnd(1800, 3200), ratio: 2.76, index: 1.4, d: 1.4, v: 0.02, bus: o }); }
+  function thunder(dist) { const d = 0.3 + dist * 2.5; noise({ f: 2500, f2: 200, type: 'lowpass', a: 0.01, d: 0.4, v: 0.25 / (1 + dist), when: 0, buf: noiseBuf, bus: ambBus }); noise({ f: 180, type: 'lowpass', a: 0.3 + dist, d: 3 + dist * 2, v: 0.5 / (1 + dist * 0.5), when: d, buf: brownBuf, bus: ambBus }); noise({ f: 70, type: 'lowpass', a: 0.6, d: 4, v: 0.35, when: d + 0.4, buf: brownBuf, bus: ambBus }); }
+  function updateAmb(dt, x) {
+    const t = T(), k = 1.2, storm = weather.state === 'storm', on = running && !x.space;
+    // wind gusts swell and fade; louder up high, in storms, and on the icy world
+    A.gustT -= dt; if (A.gustT <= 0) { A.gustT = rnd(3, 9); A.gust = Math.random() < 0.4 ? rnd(0.5, 1) : rnd(0, 0.3); }
+    const wl = on ? (0.025 + Math.min(0.07, Math.max(0, x.y - 14) * 0.004) + (storm ? 0.06 : 0) + (PLANET === 'rime' ? 0.03 : 0)) * (1 - x.cave * 0.85) * (0.6 + A.gust * 0.8) : 0;
+    A.wind.g.gain.setTargetAtTime(wl, t, k); A.wind.fl.frequency.setTargetAtTime(300 + A.gust * 500, t, 1.5);
+    A.windHi.g.gain.setTargetAtTime(on && (PLANET === 'rime' || storm || x.y > 40) ? wl * 0.25 * A.gust : 0, t, 1.5); A.windHi.fl.frequency.setTargetAtTime(1800 + A.gust * 1400, t, 1);
+    A.rain.g.gain.setTargetAtTime(storm && on ? (x.under ? 0.07 : 0.22) : 0, t, 0.8); A.rainLo.g.gain.setTargetAtTime(storm && on ? (x.under ? 0.12 : 0.08) : 0, t, 0.8);
+    A.rain.fl.frequency.setTargetAtTime(x.under ? 1400 : 3000, t, 0.5);
+    // surf: waves rolling in when you are near the sea
+    A.surfPh += dt / 7; const sw = 0.5 + 0.5 * Math.sin(A.surfPh * Math.PI * 2);
+    A.surf.g.gain.setTargetAtTime(on && PLANET === 'home' ? x.sea * (0.03 + 0.09 * sw) : 0, t, 0.6); A.surf.fl.frequency.setTargetAtTime(300 + sw * 700, t, 0.6);
+    A.rumble.g.gain.setTargetAtTime(on && /Volcanic|Thermal/.test(x.biome) ? 0.12 : 0, t, 2);
+    if (!on) return;
+    // little lives around you, placed in 3D around the listener
+    A.chirpT -= dt;
+    if (A.chirpT <= 0 && x.cave < 0.5 && !storm) {
+      A.chirpT = rnd(1.5, 5);
+      const ang = Math.random() * Math.PI * 2, r = rnd(8, 25), p = new THREE.Vector3(camera.position.x + Math.cos(ang) * r, camera.position.y + rnd(1, 8), camera.position.z + Math.sin(ang) * r), o = at(p);
+      if (PLANET === 'home') { if (x.day > 0.4) (/Jungle|Savanna/.test(x.biome) || Math.random() < 0.6 ? bird : insect)(o); else cricket(o); }
+      else if (PLANET === 'ashfall') { if (Math.random() < 0.4) insect(o); else if (/Salt|Canyon/.test(x.biome) && Math.random() < 0.5) chime(o); }
+      else if (PLANET === 'rime') { if (Math.random() < 0.35) chime(o); }
+    }
+    // drips and a deeper echo in caves
+    A.dripT -= dt;
+    if (x.cave > 0.6 && A.dripT <= 0) { A.dripT = rnd(0.8, 3.5); const p = camera.position.clone().add(new THREE.Vector3(rnd(-6, 6), rnd(1, 4), rnd(-6, 6))); const f = rnd(900, 1800); tone({ f, f2: f * 1.8, d: 0.06, v: 0.06, pos: p }); }
+    // thunder rolls during storms
+    A.thunderT -= dt;
+    if (storm && A.thunderT <= 0) { A.thunderT = rnd(8, 22); thunder(Math.random()); }
+  }
+
+  // ---------- the score: an original adaptive soundtrack ----------
+  // Each planet has its own mode and colour, night and space get their own moods, and danger brings in a pulse.
+  const THEMES = {
+    home: { mode: [0, 2, 4, 6, 7, 9, 11], root: 50, prog: [[0, 2, 4], [5, 0, 2], [3, 5, 0], [4, 6, 1]], lead: 'keys', tempo: 72, perc: 1 },
+    ashfall: { mode: [0, 1, 4, 5, 7, 8, 10], root: 45, prog: [[0, 2, 4], [1, 3, 5], [6, 1, 3], [0, 2, 4]], lead: 'pluck', tempo: 84, perc: 2 },
+    rime: { mode: [0, 2, 3, 5, 7, 9, 10], root: 52, prog: [[0, 2, 4], [5, 0, 2], [2, 4, 6], [6, 1, 3]], lead: 'glass', tempo: 60, perc: 0 },
+    night: { mode: [0, 2, 3, 5, 7, 8, 10], root: 45, prog: [[0, 2, 4], [5, 0, 2], [3, 5, 0], [4, 6, 1]], lead: 'glass', tempo: 56, perc: 0 },
+    space: { mode: [0, 2, 4, 7, 9, 11, 14], root: 38, prog: [[0, 2, 4], [3, 5, 0], [5, 0, 2], [1, 3, 5]], lead: 'glass', tempo: 48, perc: 0 },
+  };
+  let M = { state: 'gap', t: 5, theme: null, next: 0, beat: 0, bar: 0, chord: 0, motif: [], danger: 0, layers: null };
+  const deg = (th, d, oct = 0) => th.root + th.mode[((d % 7) + 7) % 7] + 12 * (Math.floor(d / 7) + oct);
+  function padChord(notes, t, dur, v, bright) {
+    notes.forEach((m, i) => [-7, 0, 7].forEach(dt => {
       const o = ac.createOscillator(), g = ac.createGain(), fl = ac.createBiquadFilter();
-      o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = dt; fl.type = 'lowpass'; fl.frequency.value = 650; fl.Q.value = 0.4;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.022, t + dur * 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(fl); fl.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.1);
+      o.type = dt ? 'sawtooth' : 'triangle'; o.frequency.value = mtof(m); o.detune.value = dt + rnd(-2, 2);
+      fl.type = 'lowpass'; fl.Q.value = 0.6; fl.frequency.setValueAtTime(300, t); fl.frequency.linearRampToValueAtTime(500 + bright * 900, t + dur * 0.5); fl.frequency.linearRampToValueAtTime(350, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * (dt ? 0.6 : 1), t + dur * 0.35); g.gain.setValueAtTime(v * (dt ? 0.6 : 1), t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 1.5);
+      let out = g; if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = dt / 10; g.connect(p); out = p; }
+      o.connect(fl); fl.connect(g); out.connect(musicBus); o.start(t); o.stop(t + dur + 1.6);
     }));
   }
-  function bell(m, v) { tone({ f: mtof(m), a: 0.01, d: 3, v, bus: musicBus }); tone({ f: mtof(m + 12), a: 0.005, d: 1.3, v: v * 0.22, bus: musicBus }); tone({ f: mtof(m) * 3.01, a: 0.002, d: 0.45, v: v * 0.05, bus: musicBus }); }
-  function updateMusic(dt) {
-    if (musicVol <= 0) return;
-    musicT -= dt;
-    if (state === 'gap') {
-      if (musicT > 0) return;
-      const night = daylight < 0.3, sc = night ? SCALES.night : SCALES.day;
-      state = 'play'; musicT = 100 + Math.random() * 80; root = (night ? 43 : 46) + [0, 2, 5, 7][Math.floor(Math.random() * 4)];
-      piece = { sc, tempo: 1.5 + Math.random() * 0.9, motif: Array.from({ length: 5 }, () => Math.floor(Math.random() * sc.length)), step: 0, chord: Math.floor(Math.random() * 4) };
-      nextNote = 2; padT = 0; return;
+  function bass(m, t, dur, v) { const o = ac.createOscillator(), g = ac.createGain(), fl = ac.createBiquadFilter(); o.type = 'sine'; o.frequency.value = mtof(m); fl.type = 'lowpass'; fl.frequency.value = 220; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(fl); fl.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.1); }
+  function lead(kind, m, t, v, pan) {
+    const when = t - T();
+    if (kind === 'keys') { fm({ f: mtof(m), ratio: 1, index: 1.6, d: 2.2, v, when, idxDecay: 0.3, pan }); fm({ f: mtof(m), ratio: 4, index: 0.4, d: 0.6, v: v * 0.25, when, pan }); }
+    else if (kind === 'pluck') { fm({ f: mtof(m), ratio: 3, index: 3, d: 0.9, v, when, idxDecay: 0.08, pan }); }
+    else { fm({ f: mtof(m), ratio: 3.5, index: 1.2, d: 3.2, v: v * 0.9, when, idxDecay: 0.6, pan }); fm({ f: mtof(m + 12), ratio: 2.01, index: 0.3, d: 1.6, v: v * 0.2, when, pan: -pan }); }
+  }
+  function perc(kind, t, v) {
+    const when = t - T();
+    if (kind === 'kick') tone({ f: 110, f2: 42, a: 0.002, d: 0.3, v: v, when, bus: musicBus });
+    else if (kind === 'shaker') noise({ f: 7000, type: 'highpass', a: 0.01, d: 0.06, v: v, when, bus: musicBus });
+    else if (kind === 'drum') { tone({ f: 190, f2: 120, a: 0.002, d: 0.22, v: v, when, bus: musicBus }); noise({ f: 900, q: 1.5, d: 0.05, v: v * 0.5, when, bus: musicBus }); }
+  }
+  function pickTheme(x) { return x.space ? THEMES.space : x.day < 0.3 ? THEMES.night : THEMES[PLANET] || THEMES.home; }
+  function updateMusic(dt, x) {
+    if (musicVol <= 0 || !ac) return;
+    // danger: a hostile close by, low health, or a storm overhead
+    let threat = 0; for (const c of creatures) if (c.alive && (c.kind === 'mite' || c.angryT > 0) && c.pos.distanceTo(player.pos) < 14) threat = 1;
+    if (player.hp <= 2) threat = Math.max(threat, 0.7); if (weather.state === 'storm' && !x.under) threat = Math.max(threat, 0.4);
+    M.danger += (threat - M.danger) * Math.min(1, dt * 0.5);
+    M.t -= dt;
+    if (M.state === 'gap') {
+      if (M.t > 0 && M.danger < 0.5) return;
+      const th = pickTheme(x); M = Object.assign(M, { state: 'play', t: rnd(110, 170), theme: th, next: T() + 0.5, beat: 0, bar: 0, chord: 0, motif: Array.from({ length: 6 }, () => Math.floor(rnd(0, 9))), root: th.root + pick([0, 0, 2, -2]) });
+      return;
     }
-    if (musicT <= 0) { state = 'gap'; musicT = 60 + Math.random() * 120; return; }
-    padT -= dt; nextNote -= dt;
-    const sc = piece.sc;
-    if (padT <= 0 && musicT > 10) { padT = 12; pad(CHORDS[piece.chord++ % 4].map(d => root - 12 + sc[d]), 13.5); }
-    if (nextNote <= 0 && musicT > 6) {
-      nextNote = piece.tempo * (Math.random() < 0.3 ? 2 : 1);
-      if (Math.random() < 0.2) return;
-      let deg = piece.motif[piece.step % 5]; piece.step++;
-      if (Math.random() < 0.3) deg = Math.max(0, Math.min(sc.length - 1, deg + (Math.random() < 0.5 ? -1 : 1)));
-      if (piece.step % 10 === 0) piece.motif[Math.floor(Math.random() * 5)] = Math.floor(Math.random() * sc.length);
-      bell(root + 12 + sc[deg], 0.11 + Math.random() * 0.05);
-      if (Math.random() < 0.15) bell(root + 24 + sc[deg], 0.04);
+    if (M.t <= 0 && M.danger < 0.3) { M.state = 'gap'; M.t = rnd(40, 100); return; }
+    // schedule a little ahead so every note lands exactly on the beat
+    const th = M.theme, spb = 60 / th.tempo, ending = M.t < 8;
+    while (M.next < T() + 0.25) {
+      const t = M.next, b = M.beat % 16;
+      const th2 = Object.assign({}, th, { root: M.root });
+      if (b === 0) {   // a new chord every bar
+        const ch = th.prog[M.bar % th.prog.length], notes = ch.map(d => deg(th2, d, -1));
+        if (!ending) { padChord(notes, t, spb * 16, 0.016 + M.danger * 0.006, M.danger + (x.day > 0.5 ? 0.4 : 0)); bass(deg(th2, ch[0], -2), t, spb * 16, 0.07); }
+        M.chord = ch; M.bar++; if (M.bar % 4 === 0) M.motif[Math.floor(Math.random() * 6)] = Math.floor(rnd(0, 9));
+      }
+      // melody: a motif that wanders and returns, with rests
+      if (!ending && b % 2 === 0 && Math.random() < (b % 4 === 0 ? 0.7 : 0.35)) {
+        let d = M.motif[(M.beat >> 1) % 6]; if (Math.random() < 0.25) d += pick([-1, 1, 2]);
+        if (b === 0 && M.chord) d = M.chord[Math.floor(Math.random() * 3)] + 7;
+        lead(th.lead, deg(th2, d, 1), t + rnd(0, 0.02), 0.07 + Math.random() * 0.03, rnd(-0.5, 0.5));
+        if (Math.random() < 0.12) lead(th.lead, deg(th2, d + 2, 1), t + spb * 0.5, 0.035, rnd(-0.5, 0.5));
+      }
+      // soft percussion by day on the worlds that have it; a heartbeat pulse when in danger
+      if (th.perc && x.day > 0.4 && M.bar > 2 && !ending) {
+        if (th.perc === 1) { if (b % 8 === 0) perc('kick', t, 0.12); if (b % 2 === 1) perc('shaker', t, 0.012 + (b % 4 === 3 ? 0.008 : 0)); }
+        else { if (b % 4 === 0 || b === 10) perc('drum', t, 0.1); if (b % 2 === 1) perc('shaker', t, 0.01); }
+      }
+      if (M.danger > 0.35 && !x.space) { if (b % 4 === 0) perc('kick', t, 0.18 * M.danger); if (b % 4 === 1) perc('kick', t, 0.1 * M.danger); if (b % 2 === 0) tone({ f: mtof(deg(th2, 0, 0) + 24), type: 'sawtooth', d: 0.12, v: 0.012 * M.danger, filter: 1500, when: t - T(), bus: musicBus }); }
+      M.beat++; M.next += spb / 2;
     }
   }
+
+  // ---------- listener and world acoustics ----------
+  const _f = new THREE.Vector3(), _u = new THREE.Vector3(); let seaT = 0, seaV = 0;
   function update(dt) {
     if (sh && (!running || !(flight && flight.on))) { sh.out.gain.setTargetAtTime(0, T(), 0.3); sh.chg.gain.setTargetAtTime(0, T(), 0.1); }
     if (!ac || ac.state !== 'running') return;
-    updateMusic(dt);
-    const storming = weather.state === 'storm', under = covered(player.pos);
-    rainGain.gain.setTargetAtTime(storming && running ? (under ? 0.12 : 0.32) : 0, T(), 0.8);
-    windGain.gain.setTargetAtTime(running ? 0.03 + Math.min(0.06, Math.max(0, player.pos.y - 14) * 0.004) + (storming ? 0.05 : 0) : 0, T(), 1.5);
+    const L = ac.listener, cp = camera.position; camera.getWorldDirection(_f); _u.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    if (L.positionX) { L.positionX.value = cp.x; L.positionY.value = cp.y; L.positionZ.value = cp.z; L.forwardX.value = _f.x; L.forwardY.value = _f.y; L.forwardZ.value = _f.z; L.upX.value = _u.x; L.upY.value = _u.y; L.upZ.value = _u.z; }
+    else { L.setPosition(cp.x, cp.y, cp.z); L.setOrientation(_f.x, _f.y, _f.z, _u.x, _u.y, _u.z); }
+    const space = flight && flight.on && flight.space, vp = flight && flight.on ? flight.pos : player.pos;
+    const x = { space, y: vp.y, day: daylight, under: !space && covered(player.pos), cave: 0, sea: 0, biome: space ? '' : biomeAt(vp.x, vp.z).name };
+    if (!space) {
+      const sk = lightAt(0, Math.floor(vp.x), Math.max(0, Math.min(H - 1, Math.floor(vp.y + 1))), Math.floor(vp.z), 15);
+      x.cave = 1 - Math.min(1, sk / 10);
+      if ((seaT -= dt) <= 0) { seaT = 0.7; seaV = PLANET === 'home' ? Math.max(0, 1 - Math.abs(vp.y - WATER_SURF) / 14) * (heightAt(vp.x + 12, vp.z) < WATER_SURF || heightAt(vp.x - 12, vp.z) < WATER_SURF || heightAt(vp.x, vp.z + 12) < WATER_SURF || heightAt(vp.x, vp.z - 12) < WATER_SURF ? 1 : 0.15) : 0; }
+      x.sea = seaV;
+    }
+    // caves ring out, the open air is dry, and underwater everything goes dull
+    const uw = !space && player.pos.y + 1.5 < WATER_SURF && !(flight && flight.on);
+    roomSend.gain.setTargetAtTime(space ? 0.05 : 0.1 + x.cave * 0.75, T(), 0.4);
+    worldLP.frequency.setTargetAtTime(uw ? 520 : 20000, T(), 0.15);
+    updateMusic(dt, x); updateAmb(dt, x);
   }
-  const door = open => { noise({ f: open ? 900 : 1400, f2: open ? 2200 : 600, type: 'bandpass', q: 2, a: 0.02, d: 0.28, v: 0.18 }); tone({ f: open ? 330 : 440, f2: open ? 440 : 300, type: 'triangle', d: 0.2, v: 0.05 }); tone({ f: 120, d: 0.1, v: 0.12, when: 0.26 }); };
   let eng = null;
   // ---- starship: layered engine (rumble, turbine whine, low growl, air rush), pulse drive charge and cruise, cockpit chirps
   let sh = null;
   function shipInit() {
     const mk = (type, f) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
-    const loopN = (type, f, q, rate = 1) => { const src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = rate; const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ac.createGain(); g.gain.value = 0; src.connect(fl); fl.connect(g); src.start(); return [fl, g]; };
+    const loopN = (type, f, q, rate = 1, buf = noiseBuf) => { const src = ac.createBufferSource(); src.buffer = buf; src.loop = true; src.playbackRate.value = rate; const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ac.createGain(); g.gain.value = 0; src.connect(fl); fl.connect(g); src.start(); return [fl, g]; };
     const out = ac.createGain(); out.gain.value = 0; out.connect(sfxBus);
-    const [rf, rg] = loopN('lowpass', 140, 0.8); rg.connect(out);                  // deep rumble
-    const [af, ag] = loopN('bandpass', 1500, 0.5, 0.7); ag.connect(out);           // air rushing past the hull
+    const [rf, rg] = loopN('lowpass', 140, 0.8, 1, brownBuf); rg.connect(out);
+    const [af, ag] = loopN('bandpass', 1500, 0.5, 0.7, pinkBuf); ag.connect(out);
     const w1 = mk('triangle', 200), w2 = mk('sine', 201.5), wf = ac.createBiquadFilter(), wg = ac.createGain();
     wf.type = 'bandpass'; wf.Q.value = 1.3; wg.gain.value = 0; w1.connect(wf); w2.connect(wf); wf.connect(wg); wg.connect(out);
-    const lfo = mk('sine', 5.2), lg = ac.createGain(); lg.gain.value = 3; lfo.connect(lg); lg.connect(w1.frequency); lg.connect(w2.frequency);   // turbine wobble
+    const lfo = mk('sine', 5.2), lg = ac.createGain(); lg.gain.value = 3; lfo.connect(lg); lg.connect(w1.frequency); lg.connect(w2.frequency);
     const c1 = mk('sawtooth', 50), c2 = mk('sawtooth', 50.7), cf = ac.createBiquadFilter(), cg = ac.createGain();
     cf.type = 'lowpass'; cf.Q.value = 3; cg.gain.value = 0; c1.connect(cf); c2.connect(cf); cf.connect(cg); cg.connect(out);
     const pf = ac.createBiquadFilter(), pg = ac.createGain(); pf.type = 'lowpass'; pf.frequency.value = 1100; pf.Q.value = 5; pg.gain.value = 0;
     [110, 164.8, 220.6, 330.2].forEach(f => mk('sawtooth', f).connect(pf)); pf.connect(pg); pg.connect(out);
-    const pv = ac.createGain(); pv.gain.value = 1.4; pg.connect(pv); pv.connect(verb);   // the pulse hum blooms in the reverb
+    const pv = ac.createGain(); pv.gain.value = 1.4; pg.connect(pv); pv.connect(hall);
     const trem = mk('sine', 6.5), tg = ac.createGain(); tg.gain.value = 0; trem.connect(tg); tg.connect(pg.gain);
     const ch = mk('sine', 220), ch2 = mk('triangle', 331), chg = ac.createGain(); chg.gain.value = 0; ch.connect(chg); ch2.connect(chg); chg.connect(out);
     sh = { out, rf, rg, af, ag, w1, w2, wf, wg, c1, c2, cf, cg, pg, tg, ch, ch2, chg, pulse: false };
@@ -3993,7 +4166,6 @@ const SND = (() => {
     s.w1.frequency.setTargetAtTime(w, t, 0.3); s.w2.frequency.setTargetAtTime(w * 1.006 + 1.2, t, 0.3); s.wf.frequency.setTargetAtTime(w * 2.2, t, 0.3); s.wg.gain.setTargetAtTime(0.022 + thr * 0.03 + b * 0.035, t, k);
     const c = 42 + thr * 20 + b * 16; s.c1.frequency.setTargetAtTime(c, t, 0.25); s.c2.frequency.setTargetAtTime(c * 1.013, t, 0.25);
     s.cf.frequency.setTargetAtTime(140 + thr * 240 + b * 560, t, k); s.cg.gain.setTargetAtTime(0.025 + thr * 0.03 + b * 0.045, t, k);
-    // pulse drive: a rising charge whine, a deep whoomp as it engages, a shimmering hum while cruising, a falling whoosh out
     const q = Math.min(1, st.charge || 0);
     s.ch.frequency.setTargetAtTime(220 + q * q * 1500, t, 0.04); s.ch2.frequency.setTargetAtTime(331 + q * q * 2200, t, 0.04); s.chg.gain.setTargetAtTime(!st.pulse && q > 0.05 ? 0.012 + q * 0.04 : 0, t, 0.05);
     s.pg.gain.setTargetAtTime(st.pulse ? 0.045 : 0, t, st.pulse ? 0.5 : 0.3); s.tg.gain.setTargetAtTime(st.pulse ? 0.018 : 0, t, 0.3);
@@ -4001,16 +4173,18 @@ const SND = (() => {
     if (!st.pulse && s.pulse) { noise({ f: 4000, f2: 180, type: 'bandpass', q: 0.7, a: 0.04, d: 1.1, v: 0.28 }); tone({ f: 420, f2: 70, d: 1.0, v: 0.14 }); }
     s.pulse = !!st.pulse;
   }
-  // cockpit chirps when you board (rising) and leave (falling)
-  const chirp = up => { if (!ac) return; const n = up ? [660, 880, 1320] : [990, 740, 495]; n.forEach((f, i) => tone({ f, type: 'triangle', a: 0.005, d: 0.09, v: 0.06, when: i * 0.08 })); };
+  const chirp = up => { if (!ac) return; const n = up ? [660, 880, 1320] : [990, 740, 495]; n.forEach((f, i) => ui({ f, type: 'triangle', a: 0.005, d: 0.09, v: 0.06, when: i * 0.08 })); };
   function engine(on, spd) {
     if (!ac) return;
-    if (!eng) { const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0; o.connect(f); o2.connect(f); f.connect(g); g.connect(sfxBus); o.start(); o2.start(); eng = { o, o2, f, g }; }
+    if (!eng) { const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0; o.connect(f); o2.connect(f); f.connect(g); g.connect(sfxBus); o.start(); o2.start();
+      const s = ac.createBufferSource(); s.buffer = brownBuf; s.loop = true; const nf = ac.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 250; const ng = ac.createGain(); ng.gain.value = 0; s.connect(nf); nf.connect(ng); ng.connect(sfxBus); s.start();
+      eng = { o, o2, f, g, ng }; }
     const t = ac.currentTime, a = Math.abs(spd);
     eng.o.frequency.setTargetAtTime(48 + a * 7, t, 0.08); eng.o2.frequency.setTargetAtTime(24.5 + a * 3.6, t, 0.08); eng.f.frequency.setTargetAtTime(300 + a * 70, t, 0.1);
-    eng.g.gain.setTargetAtTime(on ? 0.05 + a * 0.007 : 0, t, 0.12);
+    eng.g.gain.setTargetAtTime(on ? 0.045 + a * 0.006 : 0, t, 0.12); eng.ng.gain.setTargetAtTime(on ? 0.05 + a * 0.012 : 0, t, 0.2);   // tyres and air on the move
   }
-  return { ship, chirp, engine, door, init, update, setVol, get vols() { return [musicVol, sfxVol]; }, step, hit, brk, place, pickup, hurt, eat, craft, goal, click, warn, swing, splash, mite, miteDie, grazer, thump, drill, launch, sleepy };
+  const level = () => { if (!meter) return -1; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let r = 0; for (const v of d) r += v * v; return Math.sqrt(r / d.length); };
+  return { level, musicState: () => [M.state, M.theme && M.theme.lead, M.danger.toFixed(2)], ship, chirp, engine, door, init, update, setVol, get vols() { return [musicVol, sfxVol]; }, step, hit, brk, place, pickup, hurt, eat, craft, goal, click, warn, swing, splash, mite, miteDie, grazer, thump, drill, launch, sleepy };
 })();
 {
   const mv = document.getElementById('musicVol'), sv = document.getElementById('sfxVol');
