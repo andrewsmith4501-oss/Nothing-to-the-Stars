@@ -2320,7 +2320,7 @@ function boardShip() {
   if (player.riding) exitRover();
   flight.on = true; flight.space = false; flight.landed = true; flight.landing = null; flight.rise = 0; flight.speed = 0; flight.throttle = 0; flight.pulse = false;
   flight.pos.copy(shipModel.position); flight.q.setFromEuler(new THREE.Euler(0, ship.at ? ship.at.yaw : 0, 0));
-  hero.visible = false; SND.door(true); cam.first = false;
+  hero.visible = false; SND.door(true); SND.chirp(true); cam.first = false;
   show(null); if (IS_TOUCH) goFull(); else lock(); running = true;
   toast(IS_TOUCH ? 'Hold Jump to take off. Joystick steers, Jump thrusts, Brake slows, Mine boosts, Use lands' : 'Hold Space to take off. Mouse steers, W/S throttle, A/D roll, Shift boost, right-click to land');
 }
@@ -2336,7 +2336,7 @@ function flightUse() {
   flight.landing = { y: top, yaw: e.y, from: flight.q.clone(), t: 0 }; SND.door(false);
 }
 function exitShip() {
-  flight.on = false; SND.engine(false, 0);
+  flight.on = false; SND.engine(false, 0); SND.ship({ on: false }); SND.chirp(false);
   ship.at = { x: flight.pos.x, y: flight.pos.y, z: flight.pos.z, yaw: new THREE.Euler().setFromQuaternion(flight.q, 'YXZ').y };
   shipModel.userData.flames.visible = false; camera.up.set(0, 1, 0); camera.fov = 72; camera.updateProjectionMatrix();
   const b = besideShip(); player.pos.set(b[0], b[1], b[2]); player.vel.set(0, 0, 0); updateShipModel(); save();
@@ -2463,7 +2463,7 @@ function updateFlight(dt) {
     if (thrust) f.throttle = Math.min(1, f.throttle + 0.7 * dt); if (brake) f.throttle = Math.max(0, f.throttle - 0.9 * dt);
     // pulse drive in space: hold boost to charge, keep holding to cruise between worlds
     const nearWorld = PLANETS.some(P => P.pos.distanceTo(f.pos) < P.r + 120);
-    if (f.space && boost && !nearWorld) { f.charge += dt; if (f.charge > 1 && !f.pulse) { f.pulse = true; SND.launch(); } } else { f.charge = 0; f.pulse = false; }
+    if (f.space && boost && !nearWorld) { f.charge += dt; if (f.charge > 1 && !f.pulse) { f.pulse = true; } } else { f.charge = 0; f.pulse = false; }
     const target = f.space ? (f.pulse ? 900 : (20 + f.throttle * 110) * (boost ? 2 : 1)) : (8 + f.throttle * 34) * (boost ? 2.1 : 1);
     f.speed += (target - f.speed) * Math.min(1, dt * (f.pulse ? 0.8 : 1.6));
     if (f.escape) {   // bounced off a world you can't land on: the autopilot turns you around and carries you clear
@@ -2501,7 +2501,7 @@ function updateFlight(dt) {
   const fl = shipModel.userData.flames; fl.visible = !f.landed || !!f.rise;
   fl.children.forEach((c, i) => { const lift = i >= 2; c.visible = lift ? !!(f.rise || f.landing) : !f.landed && !f.landing; c.scale.y = lift ? 0.7 + Math.random() * 0.3 : 0.25 + f.throttle * 0.9 + (boost ? 0.6 : 0) + (f.pulse ? 1.5 : 0) + Math.random() * 0.15; });
   if (!f.space) player.pos.copy(f.pos);
-  SND.engine(!f.landed || !!f.rise, f.landed ? 2 : f.speed / (f.space ? 12 : 4));
+  SND.ship({ on: !f.landed || !!f.rise, idle: f.landed && !f.rise, thr: f.throttle, spd: f.speed, boost: !f.landed && (keys.has('ShiftLeft') || keys.has('ShiftRight') || mouseDown), space: f.space, pulse: f.pulse, charge: f.pulse ? 0 : f.charge, lift: !!(f.rise || f.landing) });
   flightCamera(dt);
 }
 function flightCamera(dt) {
@@ -2825,6 +2825,7 @@ const SND = (() => {
     }
   }
   function update(dt) {
+    if (sh && (!running || !(flight && flight.on))) { sh.out.gain.setTargetAtTime(0, T(), 0.3); sh.chg.gain.setTargetAtTime(0, T(), 0.1); }
     if (!ac || ac.state !== 'running') return;
     updateMusic(dt);
     const storming = weather.state === 'storm', under = covered(player.pos);
@@ -2833,6 +2834,49 @@ const SND = (() => {
   }
   const door = open => { noise({ f: open ? 900 : 1400, f2: open ? 2200 : 600, type: 'bandpass', q: 2, a: 0.02, d: 0.28, v: 0.18 }); tone({ f: open ? 330 : 440, f2: open ? 440 : 300, type: 'triangle', d: 0.2, v: 0.05 }); tone({ f: 120, d: 0.1, v: 0.12, when: 0.26 }); };
   let eng = null;
+  // ---- starship: layered engine (rumble, turbine whine, low growl, air rush), pulse drive charge and cruise, cockpit chirps
+  let sh = null;
+  function shipInit() {
+    const mk = (type, f) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
+    const loopN = (type, f, q, rate = 1) => { const src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = rate; const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ac.createGain(); g.gain.value = 0; src.connect(fl); fl.connect(g); src.start(); return [fl, g]; };
+    const out = ac.createGain(); out.gain.value = 0; out.connect(sfxBus);
+    const [rf, rg] = loopN('lowpass', 140, 0.8); rg.connect(out);                  // deep rumble
+    const [af, ag] = loopN('bandpass', 1500, 0.5, 0.7); ag.connect(out);           // air rushing past the hull
+    const w1 = mk('triangle', 200), w2 = mk('sine', 201.5), wf = ac.createBiquadFilter(), wg = ac.createGain();
+    wf.type = 'bandpass'; wf.Q.value = 1.3; wg.gain.value = 0; w1.connect(wf); w2.connect(wf); wf.connect(wg); wg.connect(out);
+    const lfo = mk('sine', 5.2), lg = ac.createGain(); lg.gain.value = 3; lfo.connect(lg); lg.connect(w1.frequency); lg.connect(w2.frequency);   // turbine wobble
+    const c1 = mk('sawtooth', 50), c2 = mk('sawtooth', 50.7), cf = ac.createBiquadFilter(), cg = ac.createGain();
+    cf.type = 'lowpass'; cf.Q.value = 3; cg.gain.value = 0; c1.connect(cf); c2.connect(cf); cf.connect(cg); cg.connect(out);
+    const pf = ac.createBiquadFilter(), pg = ac.createGain(); pf.type = 'lowpass'; pf.frequency.value = 1100; pf.Q.value = 5; pg.gain.value = 0;
+    [110, 164.8, 220.6, 330.2].forEach(f => mk('sawtooth', f).connect(pf)); pf.connect(pg); pg.connect(out);
+    const pv = ac.createGain(); pv.gain.value = 1.4; pg.connect(pv); pv.connect(verb);   // the pulse hum blooms in the reverb
+    const trem = mk('sine', 6.5), tg = ac.createGain(); tg.gain.value = 0; trem.connect(tg); tg.connect(pg.gain);
+    const ch = mk('sine', 220), ch2 = mk('triangle', 331), chg = ac.createGain(); chg.gain.value = 0; ch.connect(chg); ch2.connect(chg); chg.connect(out);
+    sh = { out, rf, rg, af, ag, w1, w2, wf, wg, c1, c2, cf, cg, pg, tg, ch, ch2, chg, pulse: false };
+  }
+  function ship(st) {
+    if (!ac) return;
+    if (!sh) shipInit();
+    const t = T(), s = sh, k = 0.15;
+    if (!st.on && !st.idle) { s.out.gain.setTargetAtTime(0, t, 0.5); s.chg.gain.setTargetAtTime(0, t, 0.1); s.pg.gain.setTargetAtTime(0, t, 0.3); s.pulse = false; return; }
+    s.out.gain.setTargetAtTime(st.idle ? 0.35 : 1, t, 0.3);
+    const thr = st.thr || 0, sp = Math.min(1, (st.spd || 0) / (st.space ? 260 : 80)), b = st.boost ? 1 : 0, lift = st.lift ? 1 : 0;
+    s.rg.gain.setTargetAtTime(0.08 + thr * 0.16 + b * 0.14 + lift * 0.18, t, k); s.rf.frequency.setTargetAtTime(100 + thr * 150 + b * 220 + lift * 120, t, k);
+    s.ag.gain.setTargetAtTime(st.space ? 0.004 : 0.015 + sp * 0.13, t, 0.35); s.af.frequency.setTargetAtTime(700 + sp * 2600, t, 0.35);
+    const w = 150 + thr * 220 + b * 190 + lift * 80;
+    s.w1.frequency.setTargetAtTime(w, t, 0.3); s.w2.frequency.setTargetAtTime(w * 1.006 + 1.2, t, 0.3); s.wf.frequency.setTargetAtTime(w * 2.2, t, 0.3); s.wg.gain.setTargetAtTime(0.022 + thr * 0.03 + b * 0.035, t, k);
+    const c = 42 + thr * 20 + b * 16; s.c1.frequency.setTargetAtTime(c, t, 0.25); s.c2.frequency.setTargetAtTime(c * 1.013, t, 0.25);
+    s.cf.frequency.setTargetAtTime(140 + thr * 240 + b * 560, t, k); s.cg.gain.setTargetAtTime(0.025 + thr * 0.03 + b * 0.045, t, k);
+    // pulse drive: a rising charge whine, a deep whoomp as it engages, a shimmering hum while cruising, a falling whoosh out
+    const q = Math.min(1, st.charge || 0);
+    s.ch.frequency.setTargetAtTime(220 + q * q * 1500, t, 0.04); s.ch2.frequency.setTargetAtTime(331 + q * q * 2200, t, 0.04); s.chg.gain.setTargetAtTime(!st.pulse && q > 0.05 ? 0.012 + q * 0.04 : 0, t, 0.05);
+    s.pg.gain.setTargetAtTime(st.pulse ? 0.045 : 0, t, st.pulse ? 0.5 : 0.3); s.tg.gain.setTargetAtTime(st.pulse ? 0.018 : 0, t, 0.3);
+    if (st.pulse && !s.pulse) { tone({ f: 95, f2: 26, a: 0.01, d: 1.4, v: 0.55 }); noise({ f: 250, f2: 5000, type: 'bandpass', q: 0.7, a: 0.12, d: 1.0, v: 0.35 }); tone({ f: 740, f2: 1480, type: 'triangle', a: 0.02, d: 0.6, v: 0.05 }); }
+    if (!st.pulse && s.pulse) { noise({ f: 4000, f2: 180, type: 'bandpass', q: 0.7, a: 0.04, d: 1.1, v: 0.28 }); tone({ f: 420, f2: 70, d: 1.0, v: 0.14 }); }
+    s.pulse = !!st.pulse;
+  }
+  // cockpit chirps when you board (rising) and leave (falling)
+  const chirp = up => { if (!ac) return; const n = up ? [660, 880, 1320] : [990, 740, 495]; n.forEach((f, i) => tone({ f, type: 'triangle', a: 0.005, d: 0.09, v: 0.06, when: i * 0.08 })); };
   function engine(on, spd) {
     if (!ac) return;
     if (!eng) { const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0; o.connect(f); o2.connect(f); f.connect(g); g.connect(sfxBus); o.start(); o2.start(); eng = { o, o2, f, g }; }
@@ -2840,7 +2884,7 @@ const SND = (() => {
     eng.o.frequency.setTargetAtTime(48 + a * 7, t, 0.08); eng.o2.frequency.setTargetAtTime(24.5 + a * 3.6, t, 0.08); eng.f.frequency.setTargetAtTime(300 + a * 70, t, 0.1);
     eng.g.gain.setTargetAtTime(on ? 0.05 + a * 0.007 : 0, t, 0.12);
   }
-  return { engine, door, init, update, setVol, get vols() { return [musicVol, sfxVol]; }, step, hit, brk, place, pickup, hurt, eat, craft, goal, click, warn, swing, splash, mite, miteDie, grazer, thump, drill, launch, sleepy };
+  return { ship, chirp, engine, door, init, update, setVol, get vols() { return [musicVol, sfxVol]; }, step, hit, brk, place, pickup, hurt, eat, craft, goal, click, warn, swing, splash, mite, miteDie, grazer, thump, drill, launch, sleepy };
 })();
 {
   const mv = document.getElementById('musicVol'), sv = document.getElementById('sfxVol');
