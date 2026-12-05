@@ -147,6 +147,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
 #compass { position: absolute; left: 50%; top: calc(12px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: min(440px, 44vw); height: 40px; background: var(--panel); border: 1px solid var(--panel-edge); -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
 #compass canvas { width: 100%; height: 100%; display: block; }
 .touch #compass { top: calc(68px + env(safe-area-inset-top, 0px)); width: min(340px, 46vw); }
+.touch #toasts { top: calc(120px + env(safe-area-inset-top, 0px)); }
 .card.wide { max-width: 980px; padding: 16px 18px; }
 .maphead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 8px; }
 .maphead h1 { font-size: 24px; margin: 0; flex: 1 1 auto; }
@@ -222,6 +223,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
       <b>C or E</b><span>Fabricator and backpack</span>
       <b>V</b><span>Switch between third and first person</span>
       <b>M</b><span>Maps: this world, the star system and the galaxy</span>
+      <b>T</b><span>In space: set the world you are pointing at as your waypoint</span>
     </div>
     <div class="keys touch-only">
       <b>Left stick</b><span>Move. Push all the way forward to sprint</span>
@@ -263,7 +265,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
     <div class="maphead"><h1 id="mapTitle">World <span>map</span></h1><div class="tabs" id="mapTabs"><button class="tab" data-m="world">World</button><button class="tab" data-m="system">Star system</button><button class="tab" data-m="galaxy">Galaxy</button></div></div>
     <canvas id="mapCanvas"></canvas>
     <div class="legend" id="mapLegend"></div>
-    <div class="maptools"><div id="mapInfo"></div><button class="ghost" id="mapZoomOut" aria-label="Zoom out">−</button><button class="ghost" id="mapZoomIn" aria-label="Zoom in">+</button><button class="ghost" id="mapCentre">Centre on me</button><button id="mapJump" hidden>Engage hyperdrive</button><button id="closeMap">Back</button></div>
+    <div class="maptools"><div id="mapInfo"></div><button class="ghost" id="mapZoomOut" aria-label="Zoom out">−</button><button class="ghost" id="mapZoomIn" aria-label="Zoom in">+</button><button class="ghost" id="mapCentre">Centre on me</button><button id="mapJump" hidden>Engage hyperdrive</button><button id="mapWp" hidden>Set waypoint</button><button id="closeMap">Back</button></div>
   </div>
 </div>
 
@@ -1814,7 +1816,7 @@ if (saved) {
 }
 function save() {
   try {
-    const glob = { v: 1, sys: flight && flight.on && flight.space ? SYS : 'vesk', vs: [...visitedSys], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
+    const glob = { v: 1, wp: waypoint, sys: flight && flight.on && flight.space ? SYS : 'vesk', vs: [...visitedSys], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
@@ -2914,7 +2916,7 @@ function enterSpace() {
     setSystem('vesk'); const here = PLANETS.find(P => P.key === PLANET); flight.pos.copy(here.pos).add(new THREE.Vector3(0, here.r + 220, 0)); flight.q.setFromEuler(new THREE.Euler(0.55, 0, 0, 'YXZ')); flight.speed = 40; flight.throttle = 0.4;
     camera.far = 9000; camera.updateProjectionMatrix(); SND.launch();
     if (!ship.launched) { ship.launched = true; complete('launch'); save(); running = false; document.exitPointerLock?.(); show('end'); }
-    else toast('You are in space. Hold ' + (IS_TOUCH ? 'Mine' : 'Shift') + ' to charge the pulse drive. Fly into any world with a landing zone to land there');
+    else { toast('You are in space. Hold ' + (IS_TOUCH ? 'Mine' : 'Shift') + ' to charge the pulse drive. Fly into any world with a landing zone to land there'); setTimeout(() => toast('Set a waypoint on the star system map' + (IS_TOUCH ? '' : ', or point at a world and press T')), 3500); }
   });
 }
 // flying into another world: save, then load that world's surface and come down over its landing zone
@@ -3253,6 +3255,7 @@ window.addEventListener('keydown', e => {
   keys.add(e.code);
   if (/^Digit[1-9]$/.test(e.code)) selectSlot(+e.code.slice(5) - 1);
   if (e.code === 'KeyF') eat();
+  if (e.code === 'KeyT' && flight.on && flight.space) targetAhead();
   if (e.code === 'KeyV') { cam.first = !cam.first; toast(cam.first ? 'First person' : 'Third person'); }
 });
 window.addEventListener('keyup', e => keys.delete(e.code));
@@ -3497,6 +3500,7 @@ if (CREATIVE && !saved) renderHotbar();
 // rovers from the save need the shadow helpers above, so they are restored here
 if (saved && saved.rovers) saved.rovers.forEach(r => spawnRover(r[0], r[1], r[2], r[3], r[4], VEH[r[5]] ? r[5] : 'rover'));
 if (saved && saved.vs) saved.vs.forEach(k => visitedSys.add(k));
+if (saved && saved.wp) waypoint = saved.wp;
 if (saved && saved.sys && saved.sys !== 'vesk' && SYSDEF[saved.sys] && shipComplete()) startInSpace(saved.sys);
 { let a = false; try { a = localStorage.getItem(PLANET_KEY + '-arrive') === '1'; localStorage.removeItem(PLANET_KEY + '-arrive'); } catch (e) {} if (a && shipComplete()) arriveFromSpace(); }
 // a world you have never visited: start beside the landing zone
@@ -3532,13 +3536,88 @@ const fmtDist = d => d >= 1000 ? (d / 1000).toFixed(d >= 10000 ? 0 : 1) + 'km' :
 const compassEl = document.getElementById('compass'), compassCv = document.getElementById('compassCv'), cctx = compassCv.getContext('2d');
 const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 let compassT = 0;
+// ---- space navigation: a compass relative to your ship, on-screen markers and a waypoint you pick on the star system map (or with T)
+let waypoint = null;   // { sys, name }
+const _sunV = new THREE.Vector3();
+function spaceBodies() {
+  const d = SYSDEF[SYS], out = PLANETS.map(P => ({ name: P.key === 'home' ? 'Your world' : P.name === 'the gas giant' ? 'Gas giant' : P.name.replace(/^the /, 'The '), pos: P.pos, r: P.r, col: P.col || '#cccccc', land: !!P.key }));
+  out.push({ name: d.name + (d.sun2 ? ' (twin suns)' : ' (sun)'), pos: _sunV.set(...d.sun).clone(), r: d.sr, col: d.css, sun: true });
+  return out;
+}
+const wpBody = () => waypoint && waypoint.sys === SYS ? spaceBodies().find(b => b.name === waypoint.name) : null;
+function setWaypoint(name) { waypoint = name ? { sys: SYS, name } : null; if (name) toast('Waypoint set: ' + name); }
+const fmtSpace = d => d >= 1000 ? (d / 1000).toFixed(1) + 'k km' : Math.round(d) + ' km';
+const spaceHud = document.createElement('canvas'); spaceHud.id = 'spaceHud'; spaceHud.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'; document.getElementById('hud').prepend(spaceHud);
+const shx = spaceHud.getContext('2d'), _lv = new THREE.Vector3(), _iq = new THREE.Quaternion(), _pv = new THREE.Vector3();
+function drawSpaceNav() {
+  const on = running && flight.on && flight.space && !launch;
+  spaceHud.hidden = !on; if (!on) return false;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W2 = innerWidth, H2 = innerHeight;
+  if (spaceHud.width !== Math.round(W2 * dpr) || spaceHud.height !== Math.round(H2 * dpr)) { spaceHud.width = Math.round(W2 * dpr); spaceHud.height = Math.round(H2 * dpr); }
+  const g = shx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W2, H2);
+  const f = flight, wp = wpBody(); camera.updateMatrixWorld();
+  if (wp && wp.pos.distanceTo(f.pos) < wp.r + 160) { toast('Waypoint reached: ' + wp.name); waypoint = null; }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const b of spaceBodies()) {
+    const isWp = wp && b.name === wp.name, d = Math.max(0, b.pos.distanceTo(f.pos) - b.r);
+    _pv.copy(b.pos).project(camera);
+    const behind = _pv.z > 1, x = (_pv.x + 1) / 2 * W2, y = (1 - _pv.y) / 2 * H2, onScreen = !behind && x > 30 && x < W2 - 30 && y > 30 && y < H2 - 30;
+    if (onScreen) {
+      const rr = Math.max(12, Math.min(140, b.r / Math.max(1, b.pos.distanceTo(camera.position)) * H2 * 0.9)), c = isWp ? '#ff9b3d' : 'rgba(200,240,235,0.75)';
+      g.strokeStyle = c; g.lineWidth = isWp ? 2.5 : 1.5; const k = Math.min(10, rr * 0.4);
+      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.beginPath(); g.moveTo(x + sx * rr, y + sy * (rr - k)); g.lineTo(x + sx * rr, y + sy * rr); g.lineTo(x + sx * (rr - k), y + sy * rr); g.stroke(); }
+      g.font = '600 ' + (isWp ? 14 : 12) + 'px "Chakra Petch", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.8)';
+      const t1 = (isWp ? '◆ ' : '') + b.name, t2 = fmtSpace(d) + (isWp && f.speed > 5 ? ' · ' + Math.ceil(d / f.speed) + 's' : '');
+      g.strokeText(t1, x, y + rr + 12); g.fillStyle = isWp ? '#ff9b3d' : '#e8f4f2'; g.fillText(t1, x, y + rr + 12);
+      g.font = '500 11px "Chakra Petch", sans-serif'; g.strokeText(t2, x, y + rr + 27); g.fillStyle = isWp ? '#ffc890' : '#8fa6a8'; g.fillText(t2, x, y + rr + 27);
+    } else if (isWp) {
+      // waypoint off screen: an arrow on the edge pointing the way to turn
+      let dx = _pv.x, dy = _pv.y; if (behind) { dx = -dx; dy = -dy; } if (Math.abs(dx) < 1e-3 && Math.abs(dy) < 1e-3) dy = -1;
+      const a = Math.atan2(-dy, dx), ex = W2 / 2 + Math.cos(a) * (W2 / 2 - 50), ey = H2 / 2 + Math.sin(a) * (H2 / 2 - 50);
+      const cx = Math.max(50, Math.min(W2 - 50, ex)), cy = Math.max(70, Math.min(H2 - 90, ey));
+      g.save(); g.translate(cx, cy); g.rotate(a); g.fillStyle = '#ff9b3d'; g.beginPath(); g.moveTo(16, 0); g.lineTo(-8, -11); g.lineTo(-3, 0); g.lineTo(-8, 11); g.closePath(); g.fill(); g.restore();
+      g.font = '600 12px "Chakra Petch", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.8)'; const t = b.name + ' · ' + fmtSpace(d);
+      g.strokeText(t, cx, cy + 24); g.fillStyle = '#ff9b3d'; g.fillText(t, cx, cy + 24);
+    }
+  }
+  return true;
+}
+// the compass tape in space reads relative to the ship: centre is straight ahead, left and right are your ship's left and right
+function drawSpaceCompass(g, w, h) {
+  const f = flight, span = Math.PI * 0.6, ppr = w / (span * 2), cx = w / 2, wp = wpBody(); _iq.copy(f.q).invert();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let deg = -180; deg < 180; deg += 15) { const a = deg * Math.PI / 180; if (Math.abs(a) > span) continue; const x = cx + a * ppr; g.fillStyle = deg === 0 ? '#5ff0d0' : 'rgba(200,240,235,0.45)'; g.fillRect(x - 0.5, deg % 45 === 0 ? 6 : 9, 1, deg % 45 === 0 ? 10 : 6); }
+  g.font = '600 9px "Chakra Petch", sans-serif'; g.fillStyle = '#8fa6a8'; g.fillText('AHEAD', cx, 21);
+  const list = spaceBodies().sort((a, b) => (wp && a.name === wp.name) - (wp && b.name === wp.name));
+  for (const b of list) {
+    _lv.copy(b.pos).sub(f.pos).applyQuaternion(_iq);
+    let a = Math.atan2(_lv.x, -_lv.z); const el = Math.atan2(_lv.y, Math.hypot(_lv.x, _lv.z)), isWp = wp && b.name === wp.name;
+    const off = Math.abs(a) > span * 0.92; if (off) a = Math.sign(a) * span * 0.92;
+    const x = cx + a * ppr, y = 26;
+    g.globalAlpha = off && !isWp ? 0.45 : 1;
+    if (isWp) { g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillStyle = '#ff9b3d'; g.fillRect(-6, -6, 12, 12); g.restore(); }
+    else { g.fillStyle = b.col; g.beginPath(); g.arc(x, y, b.sun ? 5 : 4, 0, Math.PI * 2); g.fill(); }
+    if (Math.abs(el) > 0.35) { g.fillStyle = isWp ? '#ff9b3d' : b.col; g.font = '700 8px sans-serif'; g.fillText(el > 0 ? '▲' : '▼', x, el > 0 ? y - 10 : y + 10); }   // above or below you
+    if (isWp) { g.font = '600 9px "Chakra Petch", sans-serif'; g.fillStyle = '#ff9b3d'; g.fillText(fmtSpace(Math.max(0, b.pos.distanceTo(f.pos) - b.r)), x, 37); }
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = '#5ff0d0'; g.beginPath(); g.moveTo(cx - 5, 0); g.lineTo(cx + 5, 0); g.lineTo(cx, 6); g.fill();
+}
+// T: make the world nearest your crosshair the waypoint
+function targetAhead() {
+  let best = null, bd = 0.3; camera.updateMatrixWorld();
+  for (const b of spaceBodies()) { _pv.copy(b.pos).project(camera); if (_pv.z > 1) continue; const d = Math.hypot(_pv.x, _pv.y); if (d < bd) { bd = d; best = b; } }
+  if (best) setWaypoint(best.name); else toast('Point your ship at a world, then press T to set it as your waypoint');
+}
 function updateCompass() {
-  const showIt = running && !launch && !player.dead && !(flight.on && flight.space);
+  const inSpace = drawSpaceNav();
+  const showIt = running && !launch && !player.dead;
   compassEl.hidden = !showIt; if (!showIt) return;
   if ((compassT = (compassT + 1) % 2) && IS_TOUCH) return;   // every other frame on phones
   const dpr = Math.min(2, window.devicePixelRatio || 1), w = compassEl.clientWidth, h = compassEl.clientHeight;
   if (compassCv.width !== Math.round(w * dpr) || compassCv.height !== Math.round(h * dpr)) { compassCv.width = Math.round(w * dpr); compassCv.height = Math.round(h * dpr); }
   const g = cctx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  if (inSpace) { drawSpaceCompass(g, w, h); return; }
   const hd = heading(), span = Math.PI * 0.6, ppr = w / (span * 2), cx = w / 2;   // the tape shows 108 degrees either side of where you face
   g.textAlign = 'center'; g.textBaseline = 'middle';
   // ticks every 15 degrees, letters every 45
@@ -3652,6 +3731,7 @@ function setMapMode(mode) {
     L.innerHTML = dot(PCOL.home, 'Your world: green islands, acid storms. Landing zone') + dot(PCOL.ashfall, 'Ashfall: desert, dust storms, Solarite. Landing zone' + v('ashfall')) + dot(PCOL.rime, 'Rime: ice moon, ice storms, Cryolite. Landing zone' + v('rime')) + dot(PCOL.giant, 'Gas giant: no surface to land on') + dot('#8a8078', 'Asteroid belt');
   } else L.innerHTML = SYSTEMS.map(s => dot(s.id === SYS ? '#5ff0d0' : s.home ? '#ff9b3d' : visitedSys.has(s.id) ? '#c8b8ff' : '#8fa6c8', '<b style="color:var(--ink)">' + s.name + '</b>' + (s.id === SYS ? ' · you are here' : ' · ' + Math.round(sysDist(curSys(), s)).toLocaleString() + ' light-years') + '. ' + s.note + (visitedSys.has(s.id) && s.id !== SYS ? '. Visited' : ''))).join('');
   document.getElementById('mapJump').hidden = mode !== 'galaxy';
+  document.getElementById('mapWp').hidden = mode !== 'system';
   MAP.dirty = true; drawMap();
 }
 function openMap(mode) {
@@ -3742,8 +3822,13 @@ function drawMap() {
       label(x, y + r + 18, nm, here ? 'You are here' : P.key === 'earth' ? 'Home · fly in to land' : P.key ? (done.has(P.key) || P.key === 'home' ? 'Landing zone · visited' : 'Landing zone') : 'No landing', here ? '#5ff0d0' : P.key === 'earth' ? '#ff9b3d' : '#e8f4f2');
       if (here) { g.strokeStyle = '#5ff0d0'; g.lineWidth = 2; g.globalAlpha = 0.4 + pulse * 0.6; g.beginPath(); g.arc(x, y, r + 9 + pulse * 5, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
     }
+    const wpb = wpBody(), selB = spaceBodies().find(b => b.name === MAP.selBody);
+    for (const [b, c] of [[wpb, '#ff9b3d'], [selB, '#5ff0d0']]) if (b) { const [x, y] = S(b.pos.x, b.pos.z), r = Math.max(5, b.r * v.k) + 14; g.strokeStyle = c; g.lineWidth = 2; g.setLineDash(c === '#5ff0d0' ? [4, 4] : []); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); if (c === '#ff9b3d') { g.font = '700 12px "Chakra Petch", sans-serif'; g.fillStyle = c; g.textAlign = 'center'; g.fillText('◆ waypoint', x, y - r - 8); } }
+    if (flight.on && flight.space && wpb) { const [x0, y0] = S(flight.pos.x, flight.pos.z), [x1, y1] = S(wpb.pos.x, wpb.pos.z); g.strokeStyle = 'rgba(255,155,61,0.6)'; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]); }
+    const wbtn = document.getElementById('mapWp'); wbtn.textContent = selB && wpb && selB.name === wpb.name ? 'Clear waypoint' : 'Set waypoint'; wbtn.disabled = !selB;
     if (flight.on && flight.space) { const [x, y] = S(flight.pos.x, flight.pos.z); _hd.set(0, 0, -1).applyQuaternion(flight.q); drawArrow(g, x, y, Math.atan2(_hd.x, -_hd.z), '#5ff0d0', 8); label(x, y + 24, 'Your ship', '', '#5ff0d0'); }
-    info.textContent = SYS === 'vesk' ? 'The ' + SYSTEM_NAME + ' system: one star, four worlds and an asteroid belt. Fly into any world with a landing zone to land there. Drag to look around.'
+    if (selB) info.textContent = selB.name + (flight.on && flight.space ? ' · ' + fmtSpace(Math.max(0, selB.pos.distanceTo(flight.pos) - selB.r)) + ' away' : '') + '. ' + (wpb && selB.name === wpb.name ? 'This is your waypoint.' : 'Set it as your waypoint to see it on your compass and screen in space.');
+    else info.textContent = SYS === 'vesk' ? 'The ' + SYSTEM_NAME + ' system: one star, four worlds and an asteroid belt. Fly into any world with a landing zone to land there. Drag to look around.'
       : SYS === 'sol' ? 'Sol, home. Fly into Earth, the blue world, to come home.' : 'The ' + SYSDEF[SYS].name + ' system. Nowhere here is safe to land. Open the galaxy map to plot your next jump.';
   } else {
     // the galaxy: two spiral arms around a bright core
@@ -3771,6 +3856,12 @@ function drawMap() {
 document.querySelectorAll('#mapTabs .tab').forEach(b => b.addEventListener('click', () => setMapMode(b.dataset.m)));
 document.getElementById('closeMap').onclick = resume;
 document.getElementById('mapJump').onclick = () => { const s = sysOf(MAP.sel), jc = jumpCheck(s); if (!jc.ok) return; if (!CREATIVE) removeItem('warpcell', 1); resume(); startJump(s.id); };
+document.getElementById('mapWp').onclick = () => { const b = spaceBodies().find(x => x.name === MAP.selBody), wpb = wpBody(); if (!b) return; setWaypoint(wpb && wpb.name === b.name ? null : b.name); MAP.dirty = true; };
+function pickBody(cx, cy) {   // a tap on the star system map selects the nearest world or sun
+  const v = MAP.views.system, w = mapCv.clientWidth, h = mapCv.clientHeight; let best = null, bd = 1e9;
+  for (const b of spaceBodies()) { const x = (b.pos.x - v.cx) * v.k + w / 2, y = (b.pos.z - v.cz) * v.k + h / 2, d = Math.hypot(x - cx, y - cy) - Math.max(5, b.r * v.k); if (d < bd && d < 24) { bd = d; best = b; } }
+  MAP.selBody = best ? best.name : null; MAP.dirty = true;
+}
 function pickSystem(cx, cy) {   // a tap on the galaxy map selects the nearest star
   const v = MAP.views.galaxy, w = mapCv.clientWidth, h = mapCv.clientHeight; let best = null, bd = 22;
   for (const s of SYSTEMS) { const x = (GX.x + s.dx - v.cx) * v.k + w / 2, y = (GX.z + s.dz - v.cz) * v.k + h / 2, d = Math.hypot(x - cx, y - cy); if (d < bd) { bd = d; best = s; } }
@@ -3796,7 +3887,7 @@ mapCv.addEventListener('pointermove', e => {
   }
 });
 const endPtr = e => {
-  if (e.type === 'pointerup' && MAP.mode === 'galaxy' && MAP.down && MAP.ptrs.size === 1 && Math.hypot(e.clientX - MAP.down[0], e.clientY - MAP.down[1]) < 8) { const r = mapCv.getBoundingClientRect(); pickSystem(e.clientX - r.left, e.clientY - r.top); }
+  if (e.type === 'pointerup' && MAP.mode !== 'world' && MAP.down && MAP.ptrs.size === 1 && Math.hypot(e.clientX - MAP.down[0], e.clientY - MAP.down[1]) < 8) { const r = mapCv.getBoundingClientRect(); (MAP.mode === 'galaxy' ? pickSystem : pickBody)(e.clientX - r.left, e.clientY - r.top); }
   MAP.ptrs.delete(e.pointerId); MAP.pinch = 0;
 };
 mapCv.addEventListener('pointerup', endPtr); mapCv.addEventListener('pointercancel', endPtr);
@@ -3840,7 +3931,7 @@ function frame(now) {
 renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer' || c.kind === 'flyer').forEach(c => { const p = landSpot(12, 45, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 2 + rand() * 4; });
-window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
+window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
