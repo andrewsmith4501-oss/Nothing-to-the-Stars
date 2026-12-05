@@ -186,7 +186,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
   <svg id="stamina" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="17"></circle><circle class="fg" id="stamFg" cx="22" cy="22" r="17"></circle></svg>
   <div id="vitals"><span class="vlabel">Suit</span><div class="bar" id="hearts"></div><span class="vlabel">Food</span><div class="bar" id="food"></div></div>
   <div id="goals"><h3><b id="goalTitle" style="font-weight:inherit">Ch. 1 · Survive</b> <span id="goalCount"></span></h3><ul id="goalList"></ul></div>
-  <div id="status"><div class="pill" id="clock"></div><div class="pill" id="state"></div><div class="pill bad" id="weather" hidden></div></div>
+  <div id="status"><div class="pill" id="clock"></div><div class="pill" id="biomePill"></div><div class="pill" id="state"></div><div class="pill bad" id="weather" hidden></div></div>
   <div id="itemname"></div>
   <div id="hotbar"></div>
   <div id="toasts"></div>
@@ -313,6 +313,7 @@ const W = 288, D = 288, H = 48, CH = 16, WATER = 7, WATER_SURF = WATER + 0.8;
 const AIR = 0, MOSS = 1, SOIL = 2, BASALT = 3, DUNE = 4, STALK = 5, CAP = 6, PLANKS = 7, LUMITE = 8, CRYSTAL = 9, HULL = 10, PANEL = 11, LAMP = 12, BENCH = 13, FIRE = 14, BED = 15;
 const FERRO = 16, FURNACE = 17, SOLAR = 18, GEN = 19, DRILL = 20, ASSEMBLER = 21, PAD = 22;
 const ASHSAND = 34, REDROCK = 35, SOLARITE = 36, SNOW = 37, ICE = 38, CRYOLITE = 39;
+const AMBERGRASS = 40, MYCEL = 41, SALT = 42, OBSIDIAN = 43, MAGMA = 44, FROSTLEAF = 45, GOLDLEAF = 46;   // biome blocks
 const GLASS = 23, BRICK = 24, PLATE = 25, PAINT_W = 26, PAINT_O = 27, PAINT_T = 28, PAINT_K = 29, STRIP = 30, LADDER = 31, DOOR = 32, DOOR_OPEN = 33;
 // SEE: light and sight pass through (air, glass, ladders, open doors). PASS: you can walk through it (air, ladders, open doors)
 const SEE = new Uint8Array(256), PASS = new Uint8Array(256);
@@ -440,12 +441,119 @@ function archHeight(x, z) {
   const pk = fbm(x * 0.03 + 60, z * 0.03 - 20); if (land > 0.8 && pk > 0.6) h += (pk - 0.6) * 80;
   return Math.min(H - 8, Math.floor(h));
 }
+// ---------- Biomes: far from the landing area each world breaks up into regions with their own land, ground, plants and creatures ----------
+// The 288x288 middle stays exactly as it was; biomes fade in over the next ~120 blocks past its edge.
+const ores = (x, y, z, b, rates) => { if (y > 1) { if (hash3(x - 33, y, z + 71) < rates[0]) return LUMITE; if (hash3(x + 101, y, z - 57) < rates[1]) return FERRO; if (rates[2] && hash3(x, y, z) < rates[2]) return PLANET === 'ashfall' ? SOLARITE : PLANET === 'rime' ? CRYOLITE : CRYSTAL; } return b; };
+function layered(x, z, h, put, top, sub, subD, deep, rates, floor) {
+  const fl = floor || 0;
+  for (let y = 0; y <= Math.max(h, fl); y++) {
+    let b = y > h ? ICE : y === h ? top : y > h - subD ? sub : deep;
+    if (b === deep && y < h - 1) b = ores(x, y, z, b, rates);
+    put(y, b);
+  }
+}
+const BIOMES = {
+  home: [
+    { id: 'isles', name: 'Glowcap Isles', t: 0.38, m: 0.62, native: true },
+    { id: 'savanna', name: 'Amber Savanna', t: 0.62, m: 0.38,
+      height: (x, z) => { let h = 9 + fbm(x * 0.018 + 5, z * 0.018) * 7 + (fbm(x * 0.09, z * 0.09) - 0.5) * 2; const l = fbm(x * 0.035 + 11, z * 0.035 - 3); if (l > 0.68) h = Math.min(h, WATER - 1 - (l - 0.68) * 20); return h; },
+      column: (x, z, h, put) => layered(x, z, h, put, h <= WATER + 1 ? DUNE : AMBERGRASS, h <= WATER + 1 ? DUNE : SOIL, 3, BASALT, [0.03, 0.06]) },
+    { id: 'jungle', name: 'Fungal Jungle', t: 0.62, m: 0.62,
+      height: (x, z) => { let h = 9 + fbm(x * 0.03 + 70, z * 0.03) * 13; const r = Math.abs(fbm(x * 0.012 + 3, z * 0.012 + 8) - 0.5); if (r < 0.03) h = WATER - 1 + (h - WATER + 1) * smoothstep(0.012, 0.03, r); return h; },
+      column: (x, z, h, put) => layered(x, z, h, put, h <= WATER + 1 ? DUNE : MYCEL, h <= WATER + 1 ? DUNE : SOIL, 3, BASALT, [0.035, 0.06]) },
+    { id: 'barrens', name: 'Crystal Barrens', t: 0.38, m: 0.38,
+      height: (x, z) => { const n = 1 - Math.abs(fbm(x * 0.025 + 9, z * 0.025 - 9) * 2 - 1); return 9 + n * n * 26 + fbm(x * 0.1, z * 0.1) * 2; },
+      column: (x, z, h, put) => layered(x, z, h, put, h < 11 ? DUNE : BASALT, h < 11 ? DUNE : BASALT, 2, BASALT, [0.06, 0.05, 0.02]) },
+  ],
+  ashfall: [
+    { id: 'dunes', name: 'Red Dune Sea', t: 0.38, m: 0.62, native: true },
+    { id: 'salt', name: 'Salt Flats', t: 0.62, m: 0.62,
+      height: (x, z) => 10 + (fbm(x * 0.05, z * 0.05) > 0.63 ? 1 : 0),
+      column: (x, z, h, put) => layered(x, z, h, put, SALT, SALT, 3, REDROCK, [0.02, 0.04, 0.03]) },
+    { id: 'volcanic', name: 'Volcanic Fields', t: 0.62, m: 0.38,
+      height: (x, z) => { const v = fbm(x * 0.022 + 41, z * 0.022 - 7); let h = 11 + fbm(x * 0.06, z * 0.06) * 4; if (v > 0.56) { const c = (v - 0.56) * 120; h += c > 20 ? 20 - (c - 20) * 1.4 : c; } return Math.max(9, h); },
+      column: (x, z, h, put) => { const crater = fbm(x * 0.022 + 41, z * 0.022 - 7) > 0.56 + 20 / 120; layered(x, z, h, put, crater || hash2(x * 3 + 1, z * 5 - 2) < 0.025 ? MAGMA : OBSIDIAN, OBSIDIAN, 2, BASALT, [0.03, 0.04, 0.05]); } },
+    { id: 'canyons', name: 'Rust Canyons', t: 0.38, m: 0.38,
+      height: (x, z) => { const h = 24 + fbm(x * 0.04, z * 0.04) * 4, c = Math.abs(fbm(x * 0.008 + 5, z * 0.008 - 5) - 0.5), c2 = Math.abs(fbm(x * 0.014 - 15, z * 0.014 + 25) - 0.5), t = smoothstep(0.01, 0.04, Math.min(c, c2 * 1.4)); return 9 * (1 - t) + h * t; },
+      column: (x, z, h, put) => { for (let y = 0; y <= h; y++) { let b = y === h ? (h < 14 ? ASHSAND : REDROCK) : y % 6 === 0 && y > 9 ? ASHSAND : y < 4 ? BASALT : REDROCK; if (b === REDROCK && y < h - 1) b = ores(x, y, z, b, [0.02, 0.09, 0.025]); put(y, b); } } },
+  ],
+  rime: [
+    { id: 'snowfields', name: 'Snow Isles', t: 0.38, m: 0.62, native: true },
+    { id: 'glacier', name: 'Blue Glacier', t: 0.38, m: 0.38,
+      height: (x, z) => { const h = 15 + fbm(x * 0.02 + 3, z * 0.02 + 3) * 9, c = Math.abs(fbm(x * 0.03 + 77, z * 0.03) - 0.5); return c < 0.02 ? WATER + 1 + (h - WATER - 1) * smoothstep(0.006, 0.02, c) : h; },
+      column: (x, z, h, put) => layered(x, z, h, put, ICE, ICE, 6, BASALT, [0.03, 0.04, 0.04], WATER) },
+    { id: 'frost', name: 'Frost Forest', t: 0.62, m: 0.62,
+      height: (x, z) => 9 + fbm(x * 0.03 + 12, z * 0.03) * 9,
+      column: (x, z, h, put) => layered(x, z, h, put, h <= WATER ? ICE : SNOW, BASALT, 1, BASALT, [0.03, 0.05, 0.035], WATER) },
+    { id: 'thermal', name: 'Thermal Vents', t: 0.62, m: 0.38,
+      height: (x, z) => 8 + fbm(x * 0.04 + 5, z * 0.04 + 19) * 8,
+      column: (x, z, h, put) => layered(x, z, h, put, h <= WATER ? ICE : hash2(x * 7, z * 3) < 0.02 ? MAGMA : fbm(x * 0.1 + 4, z * 0.1) > 0.62 ? BASALT : MOSS, SOIL, 2, BASALT, [0.04, 0.05, 0.06], WATER) },
+  ],
+}[PLANET];
+const NATIVE = BIOMES.find(b => b.native);
+let bmX = NaN, bmZ = NaN, bmW = null, bmTop = null;
+function biomeWeights(x, z) {
+  if (x === bmX && z === bmZ) return bmW;
+  const out = Math.max(Math.abs(x + 0.5 - W / 2), Math.abs(z + 0.5 - D / 2)) - W / 2, k = smoothstep(0, 120, out);
+  const t = fbm(x * 0.0021 + 17, z * 0.0021 - 41), m = fbm(x * 0.0021 - 63, z * 0.0021 + 29);
+  let sum = 0; const w = BIOMES.map(b => { const d2 = (t - b.t) ** 2 + (m - b.m) ** 2, v = Math.exp(-d2 / 0.0032); sum += v; return v; });
+  let best = 0;
+  for (let i = 0; i < w.length; i++) { w[i] = (w[i] / sum) * k + (BIOMES[i].native ? 1 - k : 0); if (w[i] > w[best]) best = i; }
+  bmX = x; bmZ = z; bmW = w; bmTop = BIOMES[best]; return w;
+}
+const biomeAt = (x, z) => { biomeWeights(Math.floor(x), Math.floor(z)); return bmTop; };
+// plants and features for each biome, placed by hashing so any chunk can be made on its own
+function capTree(x, z, h, th, rad, put, leaf = CAP) {
+  const top = h + th; for (let y = 1; y <= th; y++) put(x, h + y, z, STALK);
+  for (let dx = -rad; dx <= rad; dx++) for (let dz = -rad; dz <= rad; dz++) {
+    if (Math.abs(dx) === rad && Math.abs(dz) === rad) continue;
+    put(x + dx, top + 1, z + dz, leaf, true);
+    if ((Math.abs(dx) === rad || Math.abs(dz) === rad) && hash2(x + dx * 3, z + dz * 5) < 0.5) put(x + dx, top, z + dz, leaf, true);
+  }
+  put(x, top + 2, z, leaf, true);
+}
+function decoBiome(bio, x, z, h, r, r2, put) {
+  const g = surfaceOf(x, z, h), col = n => { for (let y = 1; y <= n; y++) put(x, h + y, z, bio.id === 'salt' ? SALT : bio.id === 'volcanic' ? OBSIDIAN : ICE, true); };
+  const crystals = tall => { put(x, h + 1, z, CRYSTAL, true); if (tall > 1) put(x, h + 2, z, CRYSTAL, true); if (tall > 2) put(x, h + 3, z, CRYSTAL, true); for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (hash2(x + dx * 9, z + dz * 9) < 0.4) put(x + dx, h + 1, z + dz, CRYSTAL, true); };
+  switch (bio.id) {
+    case 'savanna':   // parasol trees with flat golden canopies
+      if (g === AMBERGRASS && r < 0.005) { const th = 5 + Math.floor(r2 * 4), top = h + th; for (let y = 1; y <= th; y++) put(x, h + y, z, STALK); for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) { const d = Math.hypot(dx, dz); if (d < 3.3) put(x + dx, top, z + dz, GOLDLEAF, true); if (d < 1.8) put(x + dx, top + 1, z + dz, GOLDLEAF, true); } }
+      else if (g === AMBERGRASS && r < 0.008) { put(x, h + 1, z, STALK, true); put(x, h + 2, z, GOLDLEAF, true); }
+      break;
+    case 'jungle':    // a dense forest of giant glowcaps
+      if (g !== MYCEL) break;
+      if (r < 0.022) capTree(x, z, h, 6 + Math.floor(r2 * 5), r < 0.006 ? 3 : 2, put);
+      else if (r < 0.04) { put(x, h + 1, z, STALK, true); put(x, h + 2, z, CAP, true); }
+      break;
+    case 'barrens': if (h > WATER + 1 && r < 0.03) crystals(1 + Math.floor(r2 * 3.5)); break;
+    case 'salt': if (r < 0.006) col(2 + Math.floor(r2 * 4)); else if (r < 0.01) crystals(1 + Math.floor(r2 * 2)); break;
+    case 'volcanic': if (g === OBSIDIAN && r < 0.005) col(3 + Math.floor(r2 * 5)); break;
+    case 'canyons':
+      if (h < 14 && r < 0.012) { const t = 3 + Math.floor(r2 * 3); for (let y = 1; y <= t; y++) put(x, h + y, z, STALK, true); put(x, h + t + 1, z, CAP, true); }
+      else if (h >= 14 && r < 0.004) crystals(2);
+      break;
+    case 'glacier': if (g === ICE && h > WATER + 2 && r < 0.008) col(4 + Math.floor(r2 * 6)); break;
+    case 'frost':     // pointed trees of frosted leaves
+      if (g === SNOW && r < 0.026) { const th = 4 + Math.floor(r2 * 4), top = h + th; for (let y = 1; y <= th; y++) put(x, h + y, z, STALK); const rads = [2, 2, 1, 1, 0]; rads.forEach((rd, i) => { for (let dx = -rd; dx <= rd; dx++) for (let dz = -rd; dz <= rd; dz++) if (!(rd === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2)) put(x + dx, top - 1 + i, z + dz, FROSTLEAF, true); }); }
+      break;
+    case 'thermal':
+      if (g === MOSS && r < 0.01) capTree(x, z, h, 4 + Math.floor(r2 * 3), 2, put);
+      else if (r < 0.02 && h > WATER) crystals(1 + Math.floor(r2 * 2));
+      break;
+  }
+}
 const inOld = (x, z) => x >= OFF && z >= OFF && x < OFF + OLD && z < OFF + OLD;
-function heightAt(x, z) {
+function nativeHeight(x, z) {
   if (PLANET === 'ashfall') return ashHeight(x, z);
   if (PLANET === 'rime') return rimeHeight(x, z);
   const a = archHeight(x, z);
   return inOld(x, z) ? Math.max(a, oldHeight(x - OFF, z - OFF)) : a;
+}
+function heightAt(x, z) {
+  if (x >= 0 && z >= 0 && x < W && z < D) return nativeHeight(x, z);   // the middle stays exactly as before
+  const w = biomeWeights(x, z); let h = 0, ws = 0;
+  for (let i = 0; i < w.length; i++) if (w[i] > 0.003) { h += w[i] * (BIOMES[i].native ? nativeHeight(x, z) : BIOMES[i].height(x, z)); ws += w[i]; }
+  return Math.max(1, Math.min(H - 8, Math.floor(h / ws)));
 }
 // the original island, worked out in its own 96x96 coordinates so it comes out exactly as before
 function oldHeight(x, z) {
@@ -464,6 +572,7 @@ function oldHeight(x, z) {
   return Math.min(H - 8, Math.floor(h));
 }
 function fillColumn(x, z, h, put) {
+  if (!(x >= 0 && z >= 0 && x < W && z < D)) { biomeWeights(x, z); if (!bmTop.native) { bmTop.column(x, z, h, put); return; } }
   if (PLANET !== 'home') { alienColumn(x, z, h, put); return; }
   const old = inOld(x, z), hx = old ? x - OFF : x, hz = old ? z - OFF : z;   // the old island keeps its exact ore layout
   const kd = old ? Math.hypot(hx - CRATER_L.x, hz - CRATER_L.z) : 99;
@@ -584,8 +693,11 @@ function genChunk(cx, cz) {
     for (let z = z0 - 3; z < z0 + CH + 3; z++) for (let x = x0 - 3; x < x0 + CH + 3; x++) {
       if (inCore(x, z)) continue;
       const r = hash2(x * 7 + 11, z * 13 - 5);
+      if (r > 0.04) continue;
+      const h0 = heightAt(x, z), bio = biomeAt(x, z);
+      if (!bio.native) { decoBiome(bio, x, z, h0, r, hash2(x - 77, z + 31), put); continue; }
       if (r > 0.012) continue;
-      const h = heightAt(x, z), g = surfaceOf(x, z, h), r2 = hash2(x - 77, z + 31);
+      const h = h0, g = surfaceOf(x, z, h), r2 = hash2(x - 77, z + 31);
       if (PLANET === 'home') {
         if (g === MOSS && h <= 20 && r < 0.0045) {          // a glowcap tree
           const th = 4 + Math.floor(r2 * 3), top = h + th;
@@ -837,8 +949,20 @@ makeTile('snow', t => { fill(t, C2.snow, 0.05); dots(t, [204, 222, 238], 16); do
 makeTile('snow_side', t => { fill(t, C.basalt, 0.16); dots(t, [98, 100, 116], 10); for (let x = 0; x < 16; x++) { const d = 3 + Math.floor(t.r() * 3); for (let y = 0; y <= d; y++) t.P(x, y, shade(C2.snow, 0.94 + t.r() * 0.08 - (y === d ? 0.18 : 0))); } });
 makeTile('ice', t => { fill(t, C2.ice, 0.06); for (let k = -16; k < 16; k += 6) for (let i = 0; i < 16; i++) t.P(i, i + k, [206, 236, 252]); frameR(t, 0, 0, 15, 15, [120, 172, 214]); });
 makeTile('cryolite', t => { fill(t, C.basalt, 0.16); dots(t, [98, 100, 116], 8); for (let k = 0; k < 4; k++) { const cx = 2 + t.r() * 11, cy = 2 + t.r() * 11; for (let i = 0; i < 4; i++) { t.P(cx + 1, cy + i, C2.cryo, true); t.P(cx, cy + i, [120, 190, 240], true); } t.P(cx + 1, cy, [255, 255, 255], true); } });
+// biome blocks
+const C3 = { amber: [214, 168, 70], mycel: [150, 84, 168], salt: [236, 232, 226], obs: [34, 30, 44], magma: [255, 120, 30], frost: [176, 214, 236], gold: [242, 182, 64] };
+makeTile('amber_top', t => { fill(t, C3.amber, 0.2); for (let k = 0; k < 28; k++) { const x = t.r() * 16, y = t.r() * 16; t.P(x, y, shade(C3.amber, 1.15)); t.P(x, y + 1, shade(C3.amber, 0.8)); } });
+makeTile('amber_side', t => { fill(t, C.soil, 0.25); dots(t, [58, 40, 58], 18); for (let x = 0; x < 16; x++) { const d = 2 + Math.floor(t.r() * 4); for (let y = 0; y <= d; y++) t.P(x, y, shade(C3.amber, 0.92 + t.r() * 0.16 - (y === d ? 0.25 : 0))); } });
+makeTile('mycel_top', t => { fill(t, C3.mycel, 0.22); dots(t, [196, 130, 214], 18); dots(t, [96, 50, 120], 16); clumps(t, [120, 255, 220], 3, 0.6, true); });
+makeTile('mycel_side', t => { fill(t, C.soil, 0.25); dots(t, [58, 40, 58], 18); for (let x = 0; x < 16; x++) { const d = 1 + Math.floor(t.r() * 3); for (let y = 0; y <= d; y++) t.P(x, y, shade(C3.mycel, 0.9 + t.r() * 0.16 - (y === d ? 0.25 : 0))); } });
+makeTile('salt', t => { fill(t, C3.salt, 0.05); for (let k = 0; k < 5; k++) { let x = t.r() * 16, y = t.r() * 16; for (let i = 0; i < 7; i++) { t.P(x, y, [196, 190, 182]); x += t.r() < 0.5 ? 1 : 0; y += t.r() < 0.5 ? 1 : -1; } } dots(t, [255, 255, 255], 10); });
+makeTile('obsidian', t => { fill(t, C3.obs, 0.18); for (let k = -16; k < 16; k += 7) for (let i = 0; i < 16; i++) t.P(i, i + k, [80, 70, 110]); dots(t, [14, 12, 20], 14); });
+makeTile('magma', t => { fill(t, [60, 30, 26], 0.2); for (let k = 0; k < 6; k++) { let x = t.r() * 16, y = t.r() * 16; for (let i = 0; i < 9; i++) { t.P(x, y, shade(C3.magma, 0.9 + t.r() * 0.3), true); t.P(x + 1, y, [255, 210, 90], true); x += t.r() * 2 - 1; y += t.r() * 2 - 0.4; } } });
+makeTile('frostleaf', t => { fill(t, C3.frost, 0.16); dots(t, [236, 248, 255], 22); dots(t, [120, 160, 196], 14); });
+makeTile('goldleaf', t => { fill(t, C3.gold, 0.18); dots(t, [255, 222, 120], 20); dots(t, [180, 120, 40], 14); });
 const BLOCK_TEX = {
   [ASHSAND]: 'ashsand', [REDROCK]: 'redrock', [SOLARITE]: 'solarite', [SNOW]: ['snow', 'snow_side', 'basalt'], [ICE]: 'ice', [CRYOLITE]: 'cryolite',
+  [AMBERGRASS]: ['amber_top', 'amber_side', 'soil'], [MYCEL]: ['mycel_top', 'mycel_side', 'soil'], [SALT]: 'salt', [OBSIDIAN]: 'obsidian', [MAGMA]: 'magma', [FROSTLEAF]: 'frostleaf', [GOLDLEAF]: 'goldleaf',
   [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plate', [PAINT_W]: 'paint_w', [PAINT_O]: 'paint_o', [PAINT_T]: 'paint_t', [PAINT_K]: 'paint_k', [STRIP]: 'strip', [LADDER]: 'ladder',
   [DOOR]: ['metal_bottom', 'door', 'metal_bottom'], [DOOR_OPEN]: 'door_open',
   [MOSS]: ['moss_top', 'moss_side', 'soil'], [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: ['stalk_top', 'stalk_side', 'stalk_top'],
@@ -870,7 +994,7 @@ function faceUV(f, c, ti) {
 }
 
 // ---------- Block light: sunlight from above plus light from lamps, fires and glowing blocks (0-15, like the classic block games) ----------
-const EMIT = { [STRIP]: 15, [LAMP]: 15, [FIRE]: 14, [FURNACE]: 13, [GEN]: 13, [CRYSTAL]: 7, [CAP]: 6, [LUMITE]: 5, [SOLARITE]: 6, [CRYOLITE]: 6 };
+const EMIT = { [STRIP]: 15, [LAMP]: 15, [FIRE]: 14, [FURNACE]: 13, [GEN]: 13, [CRYSTAL]: 7, [CAP]: 6, [LUMITE]: 5, [SOLARITE]: 6, [CRYOLITE]: 6, [MAGMA]: 12, [MYCEL]: 2 };
 let markLight = () => {};
 // Recompute light for columns x0..x1, z0..z1. It works in a box 15 blocks wider, seeded from the light already
 // around it, then writes back every cell that changed and marks those chunks for a rebuild.
@@ -1123,10 +1247,15 @@ const ITEMS = {
   cryocell: { name: 'Cryo Fuel Cell', color: '#bfeaff' },
   hyperdrive: { name: 'Hyperdrive Core', color: '#b48cff' },
   warpcell: { name: 'Warp Cell', color: '#c89bff' },
+  salt: { name: 'Salt Crust', color: '#ece8e2', block: SALT },
+  obsidian: { name: 'Obsidian', color: '#2a2434', block: OBSIDIAN },
+  magma: { name: 'Magma Rock', color: '#ff7a1e', block: MAGMA },
+  frostleaf: { name: 'Frostleaf', color: '#b0d6ec', block: FROSTLEAF },
+  goldleaf: { name: 'Goldleaf', color: '#f2b640', block: GOLDLEAF },
 };
-const DROPS = { [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plating', [PAINT_W]: 'paintw', [PAINT_O]: 'painto', [PAINT_T]: 'paintt', [PAINT_K]: 'paintk', [STRIP]: 'strip', [LADDER]: 'ladder', [DOOR]: 'door', [DOOR_OPEN]: 'door', [MOSS]: 'soil', [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: 'stalk', [CAP]: 'cap', [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [HULL]: 'scrap', [PANEL]: 'scrap', [LAMP]: 'lamp', [BENCH]: 'bench', [FIRE]: 'fire', [BED]: 'bed', [FERRO]: 'ferro', [FURNACE]: 'furnace', [SOLAR]: 'solar', [GEN]: 'gen', [DRILL]: 'drill', [ASSEMBLER]: 'assembler', [PAD]: 'pad', [ASHSAND]: 'ashsand', [REDROCK]: 'redrock', [SOLARITE]: 'solarite', [SNOW]: 'snow', [ICE]: 'ice', [CRYOLITE]: 'cryolite' };
-const BREAK_TIME = { [GLASS]: 0.4, [BRICK]: 2.2, [PLATE]: 1.6, [PAINT_W]: 0.9, [PAINT_O]: 0.9, [PAINT_T]: 0.9, [PAINT_K]: 0.9, [STRIP]: 0.3, [LADDER]: 0.35, [DOOR]: 0.6, [DOOR_OPEN]: 0.6, [MOSS]: 0.5, [SOIL]: 0.45, [DUNE]: 0.4, [STALK]: 0.9, [CAP]: 0.25, [PLANKS]: 0.7, [BASALT]: 2.6, [LUMITE]: 2.0, [CRYSTAL]: 1.0, [HULL]: 1.6, [PANEL]: 1.6, [LAMP]: 0.3, [BENCH]: 0.8, [FIRE]: 0.6, [BED]: 0.4, [FERRO]: 2.4, [FURNACE]: 1.0, [SOLAR]: 0.8, [GEN]: 1.0, [DRILL]: 1.0, [ASSEMBLER]: 1.0, [PAD]: 1.2, [ASHSAND]: 0.4, [REDROCK]: 2.2, [SOLARITE]: 2.6, [SNOW]: 0.3, [ICE]: 0.8, [CRYOLITE]: 2.4 };
-const HARD = new Set([BASALT, LUMITE, HULL, PANEL, FERRO, BRICK, PLATE, REDROCK, SOLARITE, CRYOLITE]);
+const DROPS = { [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plating', [PAINT_W]: 'paintw', [PAINT_O]: 'painto', [PAINT_T]: 'paintt', [PAINT_K]: 'paintk', [STRIP]: 'strip', [LADDER]: 'ladder', [DOOR]: 'door', [DOOR_OPEN]: 'door', [MOSS]: 'soil', [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: 'stalk', [CAP]: 'cap', [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [HULL]: 'scrap', [PANEL]: 'scrap', [LAMP]: 'lamp', [BENCH]: 'bench', [FIRE]: 'fire', [BED]: 'bed', [FERRO]: 'ferro', [FURNACE]: 'furnace', [SOLAR]: 'solar', [GEN]: 'gen', [DRILL]: 'drill', [ASSEMBLER]: 'assembler', [PAD]: 'pad', [ASHSAND]: 'ashsand', [REDROCK]: 'redrock', [SOLARITE]: 'solarite', [SNOW]: 'snow', [ICE]: 'ice', [CRYOLITE]: 'cryolite', [AMBERGRASS]: 'soil', [MYCEL]: 'soil', [SALT]: 'salt', [OBSIDIAN]: 'obsidian', [MAGMA]: 'magma', [FROSTLEAF]: 'frostleaf', [GOLDLEAF]: 'goldleaf' };
+const BREAK_TIME = { [GLASS]: 0.4, [BRICK]: 2.2, [PLATE]: 1.6, [PAINT_W]: 0.9, [PAINT_O]: 0.9, [PAINT_T]: 0.9, [PAINT_K]: 0.9, [STRIP]: 0.3, [LADDER]: 0.35, [DOOR]: 0.6, [DOOR_OPEN]: 0.6, [MOSS]: 0.5, [SOIL]: 0.45, [DUNE]: 0.4, [STALK]: 0.9, [CAP]: 0.25, [PLANKS]: 0.7, [BASALT]: 2.6, [LUMITE]: 2.0, [CRYSTAL]: 1.0, [HULL]: 1.6, [PANEL]: 1.6, [LAMP]: 0.3, [BENCH]: 0.8, [FIRE]: 0.6, [BED]: 0.4, [FERRO]: 2.4, [FURNACE]: 1.0, [SOLAR]: 0.8, [GEN]: 1.0, [DRILL]: 1.0, [ASSEMBLER]: 1.0, [PAD]: 1.2, [ASHSAND]: 0.4, [REDROCK]: 2.2, [SOLARITE]: 2.6, [SNOW]: 0.3, [ICE]: 0.8, [CRYOLITE]: 2.4, [AMBERGRASS]: 0.5, [MYCEL]: 0.5, [SALT]: 0.5, [OBSIDIAN]: 3.0, [MAGMA]: 2.0, [FROSTLEAF]: 0.25, [GOLDLEAF]: 0.25 };
+const HARD = new Set([BASALT, LUMITE, HULL, PANEL, FERRO, BRICK, PLATE, REDROCK, SOLARITE, CRYOLITE, OBSIDIAN, MAGMA]);
 const NEEDS_PICK = new Set([LUMITE, FERRO, SOLARITE, CRYOLITE]);
 const STATION_NAMES = { [BENCH]: 'Workbench', [FIRE]: 'Campfire', [FURNACE]: 'Furnace', [ASSEMBLER]: 'powered Assembler' };
 const RECIPES = [
@@ -1909,6 +2038,70 @@ function makeMite() {
 }
 for (let i = 0; i < 5; i++) creatures.push(makeGrazer());
 for (let i = 0; i < 7; i++) creatures.push(makeMite());
+// ---- more species: each biome has its own animals (they only appear in the biomes they live in)
+const SPECIES = {
+  home: [
+    { name: 'Loper', body: 'loper', col: 0xd8a24a, acc: 0x7a4a20, biomes: ['savanna'], n: 4, hp: 3, walk: 2.2, flee: 7.5 },
+    { name: 'Puffback', body: 'puff', col: 0xb070d8, glow: 0x7affd8, biomes: ['jungle'], n: 4, hp: 2, style: 'hop', meat: 1 },
+    { name: 'Crag Tusker', body: 'tusker', col: 0x54545f, acc: 0x9ee0ff, biomes: ['barrens'], n: 3, hp: 8, style: 'tusk', meat: 4 },
+    { name: 'Driftwing', body: 'flyer', col: 0x4fd8c8, acc: 0xc8fff4, biomes: ['isles', 'jungle'], n: 3, hp: 2, meat: 1 },
+    { name: 'Sunkite', body: 'flyer', col: 0xf0a040, acc: 0xffe6a0, biomes: ['savanna', 'barrens'], n: 3, hp: 2, meat: 1 },
+  ],
+  ashfall: [
+    { name: 'Sandskipper', body: 'puff', col: 0xd89060, glow: 0xffe08a, biomes: ['dunes', 'salt'], n: 4, hp: 2, style: 'hop', meat: 1 },
+    { name: 'Emberback', body: 'tusker', col: 0x2c2228, acc: 0xff7a30, glowAcc: true, biomes: ['volcanic'], n: 3, hp: 9, style: 'tusk', meat: 4 },
+    { name: 'Duneray', body: 'flyer', col: 0xd8a070, acc: 0xffe0b8, biomes: ['salt', 'canyons', 'dunes'], n: 3, hp: 2, meat: 1 },
+    { name: 'Ridge Loper', body: 'loper', col: 0xa85a40, acc: 0x4a2418, biomes: ['canyons', 'salt'], n: 4, hp: 3, walk: 2.2, flee: 7.5 },
+  ],
+  rime: [
+    { name: 'Woolly Tusker', body: 'tusker', col: 0xe6eef4, acc: 0x9ac8ff, biomes: ['glacier', 'frost'], n: 3, hp: 9, style: 'tusk', meat: 4 },
+    { name: 'Frostwing', body: 'flyer', col: 0xa8d8ff, acc: 0xffffff, biomes: ['frost', 'glacier', 'snowfields'], n: 3, hp: 2, meat: 1 },
+    { name: 'Snowpuff', body: 'puff', col: 0xf4f8ff, glow: 0x9ad8ff, biomes: ['frost', 'snowfields'], n: 4, hp: 2, style: 'hop', meat: 1 },
+    { name: 'Vent Loper', body: 'loper', col: 0x3a7a6a, acc: 0x1c3c34, biomes: ['thermal'], n: 4, hp: 3, walk: 2.2, flee: 7.5 },
+    { name: 'Steamwing', body: 'flyer', col: 0x60d8b8, acc: 0xd8fff2, biomes: ['thermal'], n: 3, hp: 2, meat: 1 },
+  ],
+}[PLANET];
+function makeAnimal(sp) {
+  const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: sp.col, emissive: 0x000000 }), legs = [], wings = [];
+  const accM = sp.glowAcc ? new THREE.MeshBasicMaterial({ color: sp.acc }) : sp.acc;
+  const eye = new THREE.MeshBasicMaterial({ color: 0x101418 });
+  let body, hw = 0.45, h = 1.2;
+  if (sp.body === 'loper') {          // tall, long-necked runner on four stilt legs
+    body = part(0.9, 0.5, 0.5, mat, 0, 1.45, 0, g);
+    part(0.22, 0.9, 0.22, mat, 0.5, 1.95, 0, g); part(0.4, 0.26, 0.3, mat, 0.7, 2.45, 0, g);
+    for (const sz of [-0.1, 0.1]) part(0.06, 0.06, 0.06, eye, 0.84, 2.5, sz, g);
+    part(0.5, 0.08, 0.52, accM, -0.1, 1.72, 0, g);
+    for (const lx of [-0.3, 0.3]) for (const lz of [-0.18, 0.18]) { const l = limb(lx, 1.2, g); part(0.1, 1.2, 0.1, accM, 0, -0.6, 0, l); legs.push(l); }
+    h = 2.6; hw = 0.4;
+  } else if (sp.body === 'puff') {    // a round fluffy hopper with glowing spots
+    body = part(0.7, 0.62, 0.7, mat, 0, 0.42, 0, g);
+    const gm = new THREE.MeshBasicMaterial({ color: sp.glow });
+    for (const [x, y, z] of [[0.2, 0.7, 0.2], [-0.2, 0.74, -0.1], [0.05, 0.75, -0.25], [-0.25, 0.6, 0.25]]) part(0.1, 0.1, 0.1, gm, x, y, z, g);
+    for (const sz of [-0.14, 0.14]) part(0.08, 0.1, 0.04, eye, 0.36, 0.5, sz, g);
+    for (const lz of [-0.2, 0.2]) { const l = limb(0.05, 0.12, g); part(0.16, 0.14, 0.16, mat, 0, -0.05, 0, l); legs.push(l); }
+    h = 0.8; hw = 0.36;
+  } else if (sp.body === 'tusker') {  // big, slow and peaceful until you hit it
+    body = part(1.5, 0.95, 1.0, mat, 0, 1.05, 0, g);
+    part(1.3, 0.3, 1.04, accM, -0.1, 1.6, 0, g);
+    part(0.55, 0.55, 0.6, mat, 0.95, 1.0, 0, g);
+    for (const sz of [-0.2, 0.2]) { const t = part(0.5, 0.1, 0.1, accM, 1.25, 0.82, sz, g); t.rotation.z = 0.5; part(0.07, 0.07, 0.07, eye, 1.2, 1.15, sz * 0.9, g); }
+    for (const lx of [-0.5, 0.5]) for (const lz of [-0.32, 0.32]) { const l = limb(lx, 0.6, g); part(0.26, 0.6, 0.26, mat, 0, -0.3, 0, l); legs.push(l); }
+    h = 1.75; hw = 0.7;
+  } else {                            // flyer: a gliding body with broad flapping wings
+    body = part(0.8, 0.22, 0.3, mat, 0, 0, 0, g);
+    part(0.24, 0.18, 0.22, mat, 0.48, 0.02, 0, g); part(0.4, 0.06, 0.1, accM, -0.55, 0, 0, g);
+    for (const s of [-1, 1]) { const w = new THREE.Group(); w.position.set(0, 0.04, s * 0.14); g.add(w); const wm = part(0.5, 0.04, 1.1, new THREE.MeshLambertMaterial({ color: sp.acc, transparent: true, opacity: 0.85 }), 0, 0, s * 0.55, w); wings.push({ w, s }); }
+    h = 0.4; hw = 0.5;
+  }
+  scene.add(g); g.visible = false;
+  const kind = sp.body === 'flyer' ? 'flyer' : 'grazer';
+  return { kind, sp, mesh: g, body, mat, legs, wings, pos: new THREE.Vector3(), vel: new THREE.Vector3(), hw, h, hp: sp.hp, maxHp: sp.hp, alive: false, respawnT: 1 + rand() * 6, yaw: 0, wanderT: 0, dir: null, fleeT: 0, angryT: 0, attackCD: 0, hurtT: 0, phase: rand() * 6, hover: 4 + rand() * 5 };
+}
+// the original Grazers live in each world's first biome
+const NATIVE_GRAZER = { name: 'Grazer', biomes: [NATIVE.id], hp: 4, meat: 2 };
+creatures.forEach(c => { if (c.kind === 'grazer') c.sp = NATIVE_GRAZER; });
+for (const sp of SPECIES) for (let i = 0; i < sp.n; i++) creatures.push(makeAnimal(sp));
+const livesHere = (c, p) => !c.sp || !c.sp.biomes || c.sp.biomes.includes(biomeAt(p.x, p.z).id);
 creatures.forEach(c => (c.mesh.visible = false));
 function landSpot(minD, maxD, avoidLight) {
   for (let i = 0; i < 60; i++) {
@@ -1929,7 +2122,7 @@ function updateCreatures(dt) {
   const night = daylight < 0.3;
   for (const c of creatures) {
     if (!c.alive) {
-      if (c.kind === 'grazer') { c.respawnT -= dt; if (c.respawnT <= 0) { const p = landSpot(14, 40, false); if (p) spawn(c, p); else c.respawnT = 5; } }
+      if (c.kind === 'grazer' || c.kind === 'flyer') { c.respawnT -= dt; if (c.respawnT <= 0) { const p = landSpot(14, 40, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 3 + rand() * 4; } }
       else if (night && mitesSpawnT <= 0 && creatures.filter(m => m.kind === 'mite' && m.alive).length < Math.min(7, 2 + clock.day)) {
         const p = landSpot(16, 28, true); if (p) { spawn(c, p); mitesSpawnT = 4 + rand() * 4; }
       }
@@ -1937,20 +2130,39 @@ function updateCreatures(dt) {
     }
     const toP = player.pos.clone().sub(c.pos); const dist = Math.hypot(toP.x, toP.z);
     c.hurtT -= dt;
-    if (c.kind === 'grazer') {
+    if (c.kind !== 'mite' && dist > 110) { c.alive = false; c.mesh.visible = false; c.respawnT = 1 + rand() * 3; continue; }   // left far behind: it turns up again near you
+    if (c.kind === 'flyer') {
+      // flyers drift on the wind a few blocks above the ground and flee when hit
       c.wanderT -= dt; c.fleeT -= dt;
+      if (c.wanderT <= 0) { c.wanderT = 3 + rand() * 4; const a = rand() * Math.PI * 2; c.dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); if (rand() < 0.3) c.hover = 3 + rand() * 7; }
+      let dir = c.dir || new THREE.Vector3(1, 0, 0), sp = 2.4;
+      if (c.fleeT > 0) { dir = toP.clone().setY(0).normalize().negate(); sp = 7; }
+      const gy = groundY(c.pos.x + dir.x * 2, c.pos.z + dir.z * 2), want = Math.max(gy, WATER_SURF) + c.hover + (c.fleeT > 0 ? 4 : 0) + Math.sin(c.phase * 0.3) * 0.6;
+      c.vel.x += (dir.x * sp - c.vel.x) * Math.min(1, dt * 2); c.vel.z += (dir.z * sp - c.vel.z) * Math.min(1, dt * 2); c.vel.y += ((want - c.pos.y) * 1.5 - c.vel.y) * Math.min(1, dt * 2);
+      c.pos.addScaledVector(c.vel, dt); if (c.pos.y < gy + 0.5) c.pos.y = gy + 0.5;
+      c.yaw = Math.atan2(-c.vel.z, c.vel.x); c.phase += dt * (c.fleeT > 0 ? 14 : 6);
+      c.wings.forEach(({ w, s }) => (w.rotation.x = s * Math.sin(c.phase) * 0.6));
+      c.mesh.rotation.z = Math.max(-0.4, Math.min(0.4, c.vel.y * 0.08));
+    } else if (c.kind === 'grazer') {
+      c.wanderT -= dt; c.fleeT -= dt; c.angryT -= dt; c.attackCD -= dt;
+      const S = c.sp || NATIVE_GRAZER;
       let speed = 0, dir = c.dir;
-      if (c.fleeT > 0) { dir = toP.clone().setY(0).normalize().negate(); speed = 5.5; }
+      if (c.angryT > 0 && !player.dead) {   // a tusker you hit charges you for a while
+        dir = toP.clone().setY(0).normalize(); speed = 4.6;
+        if (dist < c.hw + 0.9 && Math.abs(toP.y) < 1.6 && c.attackCD <= 0) { hurtPlayer(1, c.pos, 'a ' + S.name); c.attackCD = 1.3; }
+      }
+      else if (c.fleeT > 0) { dir = toP.clone().setY(0).normalize().negate(); speed = S.flee || 5.5; }
       else if (c.wanderT <= 0) { c.wanderT = 2 + rand() * 4; if (rand() < 0.3) SND.grazer(c.pos); if (rand() < 0.35) c.dir = null; else { const a = rand() * Math.PI * 2; c.dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); } dir = c.dir; }
-      if (dir && c.fleeT <= 0) speed = 1.6;
+      if (dir && c.fleeT <= 0 && c.angryT <= 0) speed = S.walk || 1.6;
       if (dir) {
         const ahead = groundY(c.pos.x + dir.x * 1.2, c.pos.z + dir.z * 1.2);
-        if (ahead <= WATER + 1.2 && c.fleeT <= 0) { c.dir = dir = dir.clone().negate(); }
+        if (ahead <= WATER + 1.2 && c.fleeT <= 0 && c.angryT <= 0) { c.dir = dir = dir.clone().negate(); }
         c.vel.x = dir.x * speed; c.vel.z = dir.z * speed; c.yaw = Math.atan2(-dir.z, dir.x);
       } else { c.vel.x *= 0.8; c.vel.z *= 0.8; }
       c.vel.y = Math.max(-40, c.vel.y - 24 * dt);
       moveEntity(c, dt);
       if (c.blocked && c.grounded) c.vel.y = 7.5;
+      else if (S.style === 'hop' && c.grounded && speed > 0) c.vel.y = 5;   // puffs bounce along
       c.phase += Math.hypot(c.vel.x, c.vel.z) * dt * 3;
       c.legs.forEach((l, i) => (l.rotation.z = Math.sin(c.phase + (i % 2 ? 0 : Math.PI)) * 0.5));
     } else {
@@ -1987,10 +2199,10 @@ function attack(c) {
   SND.swing(); const it = selItem(); const dmg = it && it.damage ? it.damage : 1;
   c.hp -= dmg; c.hurtT = 0.25;
   const d = c.pos.clone().sub(player.pos).setY(0).normalize(); c.vel.set(d.x * 6, 4.5, d.z * 6);
-  if (c.kind === 'grazer') c.fleeT = 4; else c.hopT = 0.7;
+  if (c.kind === 'grazer' && c.sp && c.sp.style === 'tusk') c.angryT = 8; else if (c.kind === 'grazer' || c.kind === 'flyer') c.fleeT = 4; else c.hopT = 0.7;
   if (c.hp <= 0) {
     c.alive = false; c.mesh.visible = false;
-    if (c.kind === 'grazer') { SND.thump(); c.respawnT = 50 + rand() * 40; addItem('meat', 2); toast('Grazer down: +2 Raw Grazer Meat'); }
+    if (c.kind === 'grazer' || c.kind === 'flyer') { const S = c.sp || NATIVE_GRAZER, n = S.meat || 2; SND.thump(); c.respawnT = 50 + rand() * 40; addItem('meat', n); toast(S.name + ' down: +' + n + ' Raw Meat'); }
     else { SND.miteDie(); toast('Duskmite shattered: +1 Skyglass'); addItem('crystal', 1); complete('mite'); }
   }
 }
@@ -3592,7 +3804,8 @@ window.addEventListener('resize', () => { if (!screens.map.hidden) MAP.dirty = t
 
 // ---------- Main loop ----------
 streamChunks(1e9, 60);   // the area around you is ready before the first frame
-let last = performance.now();
+let last = performance.now(), biomeT = 0, lastBiome = null;
+const biomePill = document.getElementById('biomePill');
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (launch) { animateHero(0, false); updateWorld(0); updateLaunch(dt); }
@@ -3612,6 +3825,12 @@ function frame(now) {
   if (nameTimer > 0) { nameTimer -= dt; if (nameTimer <= 0) itemNameEl.style.opacity = 0; }
   beacon.material.opacity = 0.2 + Math.sin(now / 500) * 0.08;
   updatePolish(dt); SND.update(dt); updateCompass();
+  if ((biomeT -= dt) <= 0) {   // which biome you are in, with a note when you cross into a new one
+    biomeT = 0.5; const inSpace = flight.on && flight.space, vp = flight.on ? flight.pos : player.pos, bio = biomeAt(vp.x, vp.z);
+    biomePill.hidden = inSpace; biomePill.textContent = bio.name;
+    if (!inSpace && running && lastBiome && bio !== lastBiome) toast('Entering the ' + bio.name);
+    lastBiome = inSpace ? null : bio;
+  }
   renderer.clear();
   renderer.render(flight.on && flight.space ? spaceScene : scene, camera);
   if (cam.first && !launch && !player.dead && !flight.on) { updateViewModel(dt); renderer.clearDepth(); renderer.render(viewScene, viewCam); }
@@ -3620,8 +3839,8 @@ function frame(now) {
 }
 renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 // first grazers appear right away, scattered around the island
-creatures.filter(c => c.kind === 'grazer').forEach(c => { const p = landSpot(12, 45, false); if (p) spawn(c, p); else c.respawnT = 3; });
-window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
+creatures.filter(c => c.kind === 'grazer' || c.kind === 'flyer').forEach(c => { const p = landSpot(12, 45, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 2 + rand() * 4; });
+window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
