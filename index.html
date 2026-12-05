@@ -224,6 +224,8 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
       <b>V</b><span>Switch between third and first person</span>
       <b>M</b><span>Maps: this world, the star system and the galaxy</span>
       <b>T</b><span>Set a waypoint on what you face: your base, ship or a vehicle (in space: a world)</span>
+      <b>Right-click (space)</b><span>Warp to your waypoint, or jump through a gate you are next to</span>
+      <b>Z</b><span>Autopilot along your gate route (set a destination on the galaxy map)</span>
     </div>
     <div class="keys touch-only">
       <b>Left stick</b><span>Move. Push all the way forward to sprint</span>
@@ -265,7 +267,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
     <div class="maphead"><h1 id="mapTitle">World <span>map</span></h1><div class="tabs" id="mapTabs"><button class="tab" data-m="world">World</button><button class="tab" data-m="system">Star system</button><button class="tab" data-m="galaxy">Galaxy</button></div></div>
     <canvas id="mapCanvas"></canvas>
     <div class="legend" id="mapLegend"></div>
-    <div class="maptools"><div id="mapInfo"></div><button class="ghost" id="mapZoomOut" aria-label="Zoom out">−</button><button class="ghost" id="mapZoomIn" aria-label="Zoom in">+</button><button class="ghost" id="mapCentre">Centre on me</button><button id="mapJump" hidden>Engage hyperdrive</button><button id="mapWp" hidden>Set waypoint</button><button id="closeMap">Back</button></div>
+    <div class="maptools"><div id="mapInfo"></div><button class="ghost" id="mapZoomOut" aria-label="Zoom out">−</button><button class="ghost" id="mapZoomIn" aria-label="Zoom in">+</button><button class="ghost" id="mapCentre">Centre on me</button><button class="ghost" id="mapJump" hidden>Hyperdrive jump</button><button id="mapDest" hidden>Set destination</button><button id="mapAuto" hidden>Engage autopilot</button><button id="mapWp" hidden>Set waypoint</button><button id="closeMap">Back</button></div>
   </div>
 </div>
 
@@ -1816,7 +1818,7 @@ if (saved) {
 }
 function save() {
   try {
-    const glob = { v: 1, wp: waypoint, sys: flight && flight.on && flight.space ? SYS : 'vesk', vs: [...visitedSys], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
+    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : 'vesk', vs: [...visitedSys], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
@@ -2753,7 +2755,8 @@ function boardShip() {
 }
 function flightUse() {
   if (flight.landed && !flight.rise) { exitShip(); return; }
-  if (flight.space || flight.landing || flight.rise) { toast(flight.space ? 'Fly back down into the atmosphere to land' : 'Wait for the ship to settle'); return; }
+  if (flight.space) { spaceUse(); return; }
+  if (flight.landing || flight.rise) { toast('Wait for the ship to settle'); return; }
   const g = colTop(Math.floor(flight.pos.x), Math.floor(flight.pos.z));
   if (g <= WATER) { toast(PCFG.noLand); return; }
   if (flight.pos.y - g > 32) { toast('Fly lower to land (under 30 blocks above the ground)'); return; }
@@ -2858,7 +2861,7 @@ function buildSystem(id) {
   };
   sunAt(d.sun, d.sr); if (d.sun2) sunAt(d.sun2, d.sr2);
   d.planets.forEach((p, i) => addPlanet(p.name, p.r, new THREE.Vector3(...p.pos), paintFor(p, i * 17 + id.length * 5), { group: G, list: L, ring: p.ring, halo: p.halo, key: p.key, col: p.col, msg: p.msg || (p.type === 'gas' ? p.name + ' is a gas giant. No solid ground to land on' : p.type === 'lava' ? p.name + ' is molten. Far too hot to land' : 'Scans find no safe landing zone on ' + p.name), note: p.note }));
-  spaceScene.add(G); SYS_G[id] = G; SYS_PL[id] = L;
+  spaceScene.add(G); SYS_G[id] = G; SYS_PL[id] = L; buildGates(id);
 }
 function setSystem(id) {
   if (!SYSDEF[id]) id = 'vesk';
@@ -2902,18 +2905,134 @@ function homecoming(P) {
 }
 // a save made out in another star system starts you back in your ship there
 function startInSpace(id) {
-  setSystem(id); const f = flight;
+  setSystem(id); const f = flight; setTimeout(() => applyRoute(), 0);
   f.on = true; f.space = true; f.landed = false; f.rise = 0; f.landing = null; f.pulse = false; f.warp = null;
   f.pos.copy(SYS_ENTRY); f.q.setFromRotationMatrix(new THREE.Matrix4().lookAt(f.pos, new THREE.Vector3(0, 0, -1200), new THREE.Vector3(0, 1, 0))); f.speed = 40; f.throttle = 0.4;
   spaceScene.add(shipModel); shipModel.visible = true; hero.visible = false; cam.first = false; camera.far = 9000; camera.updateProjectionMatrix();
   document.getElementById('startLog').textContent = 'Flight log · ' + SYSDEF[id].name;
   document.getElementById('playBtn').textContent = 'Take the controls';
-  document.querySelector('#startScreen .card > p').textContent = 'Your ship drifts at the edge of the ' + SYSDEF[id].name + ' system, ' + (id === 'sol' ? 'with Earth shining ahead.' : 'far from Vesk.') + ' Take the controls. Open the galaxy map to plot your next jump.';
+  document.querySelector('#startScreen .card > p').textContent = 'Your ship drifts at the edge of the ' + SYSDEF[id].name + ' system, ' + (id === 'sol' ? 'with Earth shining ahead.' : 'far from Vesk.') + ' Take the controls. Open the galaxy map to plot a gate route home.';
+}
+// ---- the gate network: each system has jump gates to its neighbours. Warp to a gate, then use it to jump.
+// The route planner on the galaxy map picks the gates for you, and autopilot can fly the whole route.
+const GAL = { vesk: [0, 0], orrin: [900, -520], tessaly: [-1380, 720], kael: [1720, 1180], cinder: [-640, -1700], nimbra: [-2500, -880], sol: [-3480, -2352] };
+const GATE_LINKS = [['vesk', 'orrin'], ['vesk', 'tessaly'], ['vesk', 'cinder'], ['vesk', 'kael'], ['orrin', 'kael'], ['orrin', 'cinder'], ['tessaly', 'nimbra'], ['cinder', 'nimbra'], ['nimbra', 'sol']];
+const gateNeighbours = id => GATE_LINKS.filter(l => l.includes(id)).map(l => l[0] === id ? l[1] : l[0]);
+function gateRoute(from, to) {   // fewest gate jumps (breadth-first)
+  if (from === to) return [from];
+  const prev = { [from]: null }, q = [from];
+  while (q.length) { const c = q.shift(); for (const n of gateNeighbours(c)) if (!(n in prev)) { prev[n] = c; if (n === to) { const r = [n]; let k = c; while (k) { r.unshift(k); k = prev[k]; } return r; } q.push(n); } }
+  return null;
+}
+const SYS_GATES = {};
+function buildGates(id) {
+  const G = SYS_G[id], list = [], pl = SYS_PL[id];
+  for (const to of gateNeighbours(id)) {
+    const a0 = Math.atan2(GAL[to][1] - GAL[id][1], GAL[to][0] - GAL[id][0]); let pos = null;
+    for (let k = 0; k < 18 && !pos; k++) {   // point it toward that star, nudged away from any world in the way
+      const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.2, p = new THREE.Vector3(Math.cos(a) * 2700, 380, Math.sin(a) * 2700);
+      if (pl.every(P => P.pos.distanceTo(p) > P.r + 350)) pos = p;
+    }
+    pos = pos || new THREE.Vector3(Math.cos(a0) * 3400, 900, Math.sin(a0) * 3400);
+    const g = new THREE.Group(); g.position.copy(pos); g.lookAt(0, pos.y, 0);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(40, 5, 8, 36), new THREE.MeshLambertMaterial({ color: 0x9aa6b8 })); g.add(ring);
+    const glow = new THREE.Mesh(new THREE.TorusGeometry(34, 1.6, 6, 36), new THREE.MeshBasicMaterial({ color: 0x6ff0ff })); g.add(glow);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(33, 32), new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })); g.add(disc);
+    for (const s of [-1, 1]) { const py = new THREE.Mesh(new THREE.BoxGeometry(10, 26, 14), new THREE.MeshLambertMaterial({ color: 0xff8a3d })); py.position.set(s * 47, 0, 0); g.add(py); const lt = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), new THREE.MeshBasicMaterial({ color: 0xffffff })); lt.position.set(s * 47, 15, 0); g.add(lt); }
+    G.add(g); list.push({ to, pos, mesh: g, disc });
+  }
+  SYS_GATES[id] = list;
+}
+buildGates('vesk');
+const gateName = to => 'Gate · ' + SYSDEF[to].name;
+let destSys = saved && saved.dest && SYSDEF[saved.dest] ? saved.dest : null;
+function nextGate() { if (!destSys || destSys === SYS) return null; const r = gateRoute(SYS, destSys); return r ? SYS_GATES[SYS].find(g => g.to === r[1]) : null; }
+function applyRoute(announce) {
+  if (destSys && destSys === SYS) { if (announce) toast('Destination reached: the ' + SYSDEF[SYS].name + ' system'); destSys = null; flight.auto = false; waypoint = null; return; }
+  const g = nextGate(); if (g) waypoint = { sys: SYS, name: gateName(g.to) };
+}
+function setDestination(id) {
+  destSys = id === SYS ? null : id; const r = destSys && gateRoute(SYS, destSys);
+  if (r) { applyRoute(); toast('Route set: ' + (r.length - 1) + ' gate jump' + (r.length > 2 ? 's' : '') + ' to ' + SYSDEF[id].name); }
+}
+// warping inside a system: turn to face the target, then streak across and drop out next to it
+function warpTargetOf(b) {
+  const out = flight.pos.clone().sub(b.pos); if (out.lengthSq() < 1) out.set(0, 0, 1); out.normalize();
+  return { point: b.pos.clone().addScaledVector(out, b.gate ? 140 : b.r + 260), name: b.name, gate: b.gate };
+}
+function startWarp(b) {
+  const f = flight; if (f.warp || fading) return;
+  if (b.pos.distanceTo(f.pos) < (b.gate ? 400 : b.r + 450)) { toast('Already close to ' + b.name); return; }
+  const Wt = Object.assign(warpTargetOf(b), { phase: 'align', t: 0, legs: [] });
+  // plot around any world or sun sitting on the straight line (up to 2 bends)
+  let from = f.pos.clone();
+  for (let k = 0; k < 2; k++) {
+    const to = k === 0 ? Wt.point : Wt.legs[0] || Wt.point, seg = to.clone().sub(from), L = seg.length(), u = seg.clone().divideScalar(L || 1);
+    let hit = null, ht = 1e9;
+    for (const o of spaceBodies()) { if (o.gate || o === b || o.name === b.name) continue; const t = o.pos.clone().sub(from).dot(u); if (t < 0 || t > L) continue; const c = from.clone().addScaledVector(u, t); if (c.distanceTo(o.pos) < o.r + 160 && t < ht) { hit = { o, c }; ht = t; } }
+    if (!hit) break;
+    const side = hit.c.clone().sub(hit.o.pos); if (side.lengthSq() < 1) side.set(-u.z, 0, u.x); side.normalize();
+    const via = hit.o.pos.clone().addScaledVector(side, hit.o.r + 420); Wt.legs.unshift(via); from = f.pos.clone();
+  }
+  if (Wt.legs.length) { Wt.legs.push(Wt.point); Wt.point = Wt.legs.shift(); }
+  f.warpTo = Wt; f.pulse = false; f.charge = 0;
+  toast('Aligning to ' + b.name + '...');
+}
+const _wq = new THREE.Quaternion(), _wm = new THREE.Matrix4(), _wu = new THREE.Vector3();
+function updateWarpTo(dt) {
+  const f = flight, Wt = f.warpTo; f.mx = f.my = 0;
+  if (keys.has('KeyS')) { if (f.auto) { f.auto = false; toast('Autopilot off'); } f.warpTo = null; f.pulse = false; f.speed = Math.min(f.speed, 60); toast('Warp cancelled'); return; }
+  const to = _v.copy(Wt.point).sub(f.pos), dist = to.length(), dir = to.clone().normalize();
+  _wm.lookAt(f.pos, Wt.point, _wu.set(0, 1, 0).applyQuaternion(f.q)); _wq.setFromRotationMatrix(_wm);
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(f.q);
+  if (Wt.phase === 'align') {
+    f.q.slerp(_wq, Math.min(1, dt * 2.4)); f.speed += (70 - f.speed) * Math.min(1, dt * 2); f.pos.addScaledVector(fwd, f.speed * dt); Wt.t += dt;
+    if (fwd.angleTo(dir) < 0.05 && Wt.t > 1) { Wt.phase = 'warp'; SND.launch(); }
+  } else {
+    f.q.slerp(_wq, Math.min(1, dt * 4));
+    if (Wt.legs.length && dist < 260) { Wt.point = Wt.legs.shift(); return; }
+    let rem = dist, prev = Wt.point; for (const l of Wt.legs) { rem += l.distanceTo(prev); prev = l; }
+    const want = Math.min(6000, 40 + rem * 1.6); f.speed += (want - f.speed) * Math.min(1, dt * (want > f.speed ? 1.1 : 5));
+    f.pulse = f.speed > 260; f.pos.addScaledVector(dir, Math.min(dist, f.speed * dt));
+    if (dist < 6 && !Wt.legs.length) { f.warpTo = null; f.pulse = false; f.speed = 25; f.throttle = 0.15; toast('Dropped out of warp at ' + Wt.name + (Wt.gate ? '. ' + (IS_TOUCH ? 'Tap Use' : 'Right-click') + ' to jump' : '')); }
+  }
+}
+// jumping through a gate
+function gateJump(gt) {
+  const f = flight;
+  if (!ship.hyper && !CREATIVE) { toast('Gates need a Hyperdrive Core in your ship to lock on. Build one at the Assembler and install it'); f.auto = false; return; }
+  if (fading || f.gating) return; f.gating = true; SND.launch(); toast('Jumping to ' + SYSDEF[gt.to].name + '...');
+  const from = SYS;
+  fadeThen(() => {
+    setSystem(gt.to); const back = SYS_GATES[SYS].find(g => g.to === from) || SYS_GATES[SYS][0];
+    const inward = back.pos.clone().setY(0).normalize().negate();
+    f.pos.copy(back.pos).addScaledVector(inward, 220); f.q.setFromRotationMatrix(new THREE.Matrix4().lookAt(f.pos, f.pos.clone().add(inward), new THREE.Vector3(0, 1, 0)));
+    f.speed = 30; f.throttle = 0.2; f.warpTo = null; f.warp = null; f.pulse = false; f.camFrom = null; f.gating = false; f.autoWait = 2.5;
+    complete('jump'); if (SYS === 'sol') complete('sol');
+    toast('Arrived: the ' + SYSDEF[SYS].name + ' system' + (SYS === 'sol' ? '. Home. Earth is the blue world in this system' : ''));
+    applyRoute(true); save();
+  });
+}
+function nearGate() { return (SYS_GATES[SYS] || []).find(g => g.pos.distanceTo(flight.pos) < 450); }
+// Use / right-click in space: jump if you're at a gate, otherwise warp to your waypoint
+function spaceUse() {
+  const g = nearGate(); if (g) { gateJump(g); return; }
+  const b = wpBody(); if (b) { startWarp(b); return; }
+  toast('Set a waypoint first (star system map' + (IS_TOUCH ? '' : ', or point and press T') + '), then ' + (IS_TOUCH ? 'tap Use' : 'right-click') + ' to warp to it');
+}
+function autopilotStep() {
+  const f = flight, g = nextGate(); if (!g) { f.auto = false; return; }
+  if (g.pos.distanceTo(f.pos) < 450) gateJump(g);
+  else if (!f.warpTo) startWarp({ pos: g.pos, r: 40, name: gateName(g.to), gate: true });
+}
+function toggleAutopilot(on) {
+  const f = flight; f.auto = on && !!nextGate() && f.on && f.space;
+  toast(f.auto ? 'Autopilot engaged: flying the gate route to ' + SYSDEF[destSys].name + '. Steer or brake to take over' : on ? 'Set a destination on the galaxy map and fly up into space first' : 'Autopilot off');
 }
 function enterSpace() {
   fadeThen(() => {
     flight.space = true; scene.remove(shipModel); spaceScene.add(shipModel);
-    setSystem('vesk'); const here = PLANETS.find(P => P.key === PLANET); flight.pos.copy(here.pos).add(new THREE.Vector3(0, here.r + 220, 0)); flight.q.setFromEuler(new THREE.Euler(0.55, 0, 0, 'YXZ')); flight.speed = 40; flight.throttle = 0.4;
+    setSystem('vesk'); applyRoute(); const here = PLANETS.find(P => P.key === PLANET); flight.pos.copy(here.pos).add(new THREE.Vector3(0, here.r + 220, 0)); flight.q.setFromEuler(new THREE.Euler(0.55, 0, 0, 'YXZ')); flight.speed = 40; flight.throttle = 0.4;
     camera.far = 9000; camera.updateProjectionMatrix(); SND.launch();
     if (!ship.launched) { ship.launched = true; complete('launch'); save(); running = false; document.exitPointerLock?.(); show('end'); }
     else { toast('You are in space. Hold ' + (IS_TOUCH ? 'Mine' : 'Shift') + ' to charge the pulse drive. Fly into any world with a landing zone to land there'); setTimeout(() => toast('Set a waypoint on the star system map' + (IS_TOUCH ? '' : ', or point at a world and press T')), 3500); }
@@ -2953,7 +3072,7 @@ function arriveFromSpace() {
 let arrived = false;
 function leaveSpace() {
   fadeThen(() => {
-    flight.space = false; flight.pulse = false; spaceScene.remove(shipModel); scene.add(shipModel); streaks.visible = false;
+    flight.space = false; flight.pulse = false; flight.auto = false; flight.warpTo = null; spaceScene.remove(shipModel); scene.add(shipModel); streaks.visible = false;
     const pm = machines.get(ship.pad), base = ship.at || (pm ? { x: pm.x, z: pm.z } : { x: W / 2, z: D / 2 });
     flight.pos.set(base.x, 122, base.z + 110); flight.q.setFromEuler(new THREE.Euler(-0.32, 0, 0, 'YXZ')); flight.speed = 30; flight.throttle = 0.4;
     camera.far = 900; camera.fov = 72; camera.updateProjectionMatrix();
@@ -2962,6 +3081,7 @@ function leaveSpace() {
 }
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
 function updateFlight(dt) {
+  if (flight.autoWait > 0) flight.autoWait -= dt; else if (flight.space && flight.auto && !flight.warpTo && !flight.warp && !fading && !flight.gating) autopilotStep();
   const f = flight, thrust = keys.has('KeyW') || keys.has('Space'), brake = keys.has('KeyS');
   const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || mouseDown;
   if (f.landed && !f.rise) {
@@ -2981,7 +3101,10 @@ function updateFlight(dt) {
     f.pos.addScaledVector(_v.set(0, 0, -1).applyQuaternion(f.q), f.speed * dt);
     f.pos.y += (L.y - f.pos.y) * Math.min(1, dt * 1.6) - dt * 0.6;
     if (f.pos.y <= L.y + 0.05) { f.pos.y = L.y; f.landing = null; f.landed = true; f.speed = 0; f.throttle = 0; f.q.setFromEuler(_e.set(0, L.yaw, 0)); SND.thump(); ship.at = { x: f.pos.x, y: f.pos.y, z: f.pos.z, yaw: L.yaw }; save(); toast('Landed. ' + (IS_TOUCH ? 'Tap Use' : 'Right-click') + ' to get out, or hold ' + (IS_TOUCH ? 'Jump' : 'Space') + ' to take off again'); }
+  } else if (f.warpTo && f.space) {
+    updateWarpTo(dt);
   } else {
+    if (f.auto && (Math.abs(f.mx) + Math.abs(f.my) > 40 || keys.has('KeyA') || keys.has('KeyD') || keys.has('KeyS') || Math.hypot(tmove.x, tmove.y) > 0.4)) { f.auto = false; toast('Autopilot off: you have the controls'); }
     // steering: mouse (or drag) pitches and yaws, A/D or the stick rolls; the stick also turns on the phone
     const roll = ((keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0)) * 1.8 * dt - tmove.x * 1.1 * dt;
     const yaw = -f.mx * 0.0021 - tmove.x * 1.0 * dt, pitch = -f.my * 0.0021 + tmove.y * 1.1 * dt;
@@ -3058,6 +3181,8 @@ function flightHUD() {
   const f = flight, fuel = CREATIVE ? '∞' : Math.round(ship.fuel) + '%';
   if (f.landed && !f.rise) return 'Starship · Landed · Launch fuel ' + fuel;
   if (f.space && f.warp) return 'HYPERDRIVE · Jumping to ' + SYSDEF[f.warp.to].name;
+  if (f.space && f.warpTo) return (f.warpTo.phase === 'align' ? 'ALIGNING · ' : 'WARP · ') + f.warpTo.name + (f.auto ? ' · AUTOPILOT' : '');
+  if (f.space && f.auto) return 'AUTOPILOT · ' + Math.round(f.speed) + ' u/s';
   if (f.space) return (f.pulse ? 'PULSE DRIVE · ' : f.charge > 0 ? 'Charging pulse · ' : 'Space · ') + Math.round(f.speed) + ' u/s';
   return 'Starship · ' + Math.round(f.speed) + ' u/s · Alt ' + Math.max(0, Math.round(f.pos.y - colTop(Math.floor(f.pos.x), Math.floor(f.pos.z)))) + ' · Fuel ' + fuel;
 }
@@ -3255,6 +3380,7 @@ window.addEventListener('keydown', e => {
   keys.add(e.code);
   if (/^Digit[1-9]$/.test(e.code)) selectSlot(+e.code.slice(5) - 1);
   if (e.code === 'KeyF') eat();
+  if (e.code === 'KeyZ' && flight.on && flight.space) { toggleAutopilot(!flight.auto); return; }
   if (e.code === 'KeyT') { if (flight.on && flight.space) targetAhead(); else targetMarker(); }
   if (e.code === 'KeyV') { cam.first = !cam.first; toast(cam.first ? 'First person' : 'Third person'); }
 });
@@ -3543,6 +3669,7 @@ const _sunV = new THREE.Vector3();
 function spaceBodies() {
   const d = SYSDEF[SYS], out = PLANETS.map(P => ({ name: P.key === 'home' ? 'Your world' : P.name === 'the gas giant' ? 'Gas giant' : P.name.replace(/^the /, 'The '), pos: P.pos, r: P.r, col: P.col || '#cccccc', land: !!P.key }));
   out.push({ name: d.name + (d.sun2 ? ' (twin suns)' : ' (sun)'), pos: _sunV.set(...d.sun).clone(), r: d.sr, col: d.css, sun: true });
+  for (const g of SYS_GATES[SYS] || []) out.push({ name: gateName(g.to), pos: g.pos, r: 40, col: '#6ff0ff', gate: true, to: g.to });
   return out;
 }
 const wpBody = () => waypoint && waypoint.sys === SYS ? spaceBodies().find(b => b.name === waypoint.name) : null;
@@ -3773,7 +3900,7 @@ function setMapMode(mode) {
     const v = id => done.has(id) ? ', visited' : '';
     L.innerHTML = dot(PCOL.home, 'Your world: green islands, acid storms. Landing zone') + dot(PCOL.ashfall, 'Ashfall: desert, dust storms, Solarite. Landing zone' + v('ashfall')) + dot(PCOL.rime, 'Rime: ice moon, ice storms, Cryolite. Landing zone' + v('rime')) + dot(PCOL.giant, 'Gas giant: no surface to land on') + dot('#8a8078', 'Asteroid belt');
   } else L.innerHTML = SYSTEMS.map(s => dot(s.id === SYS ? '#5ff0d0' : s.home ? '#ff9b3d' : visitedSys.has(s.id) ? '#c8b8ff' : '#8fa6c8', '<b style="color:var(--ink)">' + s.name + '</b>' + (s.id === SYS ? ' · you are here' : ' · ' + Math.round(sysDist(curSys(), s)).toLocaleString() + ' light-years') + '. ' + s.note + (visitedSys.has(s.id) && s.id !== SYS ? '. Visited' : ''))).join('');
-  document.getElementById('mapJump').hidden = mode !== 'galaxy';
+  document.getElementById('mapJump').hidden = mode !== 'galaxy'; document.getElementById('mapDest').hidden = mode !== 'galaxy'; document.getElementById('mapAuto').hidden = mode !== 'galaxy';
   document.getElementById('mapWp').hidden = mode === 'galaxy';
   MAP.dirty = true; drawMap();
 }
@@ -3876,7 +4003,7 @@ function drawMap() {
     if (flight.on && flight.space) { const [x, y] = S(flight.pos.x, flight.pos.z); _hd.set(0, 0, -1).applyQuaternion(flight.q); drawArrow(g, x, y, Math.atan2(_hd.x, -_hd.z), '#5ff0d0', 8); label(x, y + 24, 'Your ship', '', '#5ff0d0'); }
     if (selB) info.textContent = selB.name + (flight.on && flight.space ? ' · ' + fmtSpace(Math.max(0, selB.pos.distanceTo(flight.pos) - selB.r)) + ' away' : '') + '. ' + (wpb && selB.name === wpb.name ? 'This is your waypoint.' : 'Set it as your waypoint to see it on your compass and screen in space.');
     else info.textContent = SYS === 'vesk' ? 'The ' + SYSTEM_NAME + ' system: one star, four worlds and an asteroid belt. Fly into any world with a landing zone to land there. Drag to look around.'
-      : SYS === 'sol' ? 'Sol, home. Fly into Earth, the blue world, to come home.' : 'The ' + SYSDEF[SYS].name + ' system. Nowhere here is safe to land. Open the galaxy map to plot your next jump.';
+      : SYS === 'sol' ? 'Sol, home. Fly into Earth, the blue world, to come home.' : 'The ' + SYSDEF[SYS].name + ' system. Nowhere here is safe to land. Open the galaxy map to plot a gate route home.';
   } else {
     // the galaxy: two spiral arms around a bright core
     for (const s of BGSTARS) { g.fillStyle = 'rgba(220,230,255,' + (0.12 + s[2] * 0.3) + ')'; g.fillRect(s[0] * w, s[1] * h, 1, 1); }
@@ -3887,9 +4014,14 @@ function drawMap() {
     g.setLineDash([6, 6]); g.strokeStyle = 'rgba(255,155,61,0.7)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(hx, hy); g.lineTo(ox, oy); g.stroke(); g.setLineDash([]);
     const ly = Math.round(sysDist(here, sol)).toLocaleString();
     if (ship.hyper) { g.strokeStyle = 'rgba(95,240,208,0.35)'; g.lineWidth = 1; g.setLineDash([3, 5]); g.beginPath(); g.arc(hx, hy, JUMP_RANGE * v.k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+    const pulse = 0.5 + 0.5 * Math.sin(MAP.t / 300);
+    // jump gate network: faint lines between linked stars, your planned route in bold orange
+    const SP = id => { const s = sysOf(id); return S(GX.x + s.dx, GX.z + s.dz); };
+    g.strokeStyle = 'rgba(111,240,255,0.28)'; g.lineWidth = 1.2; for (const [a, b] of GATE_LINKS) { const p = SP(a), q = SP(b); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); }
+    const route = destSys && gateRoute(SYS, destSys);
+    if (route) { g.strokeStyle = '#ffb347'; g.lineWidth = 3.5; g.globalAlpha = 0.6 + pulse * 0.4; g.beginPath(); route.forEach((id, i) => { const p = SP(id); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.stroke(); g.globalAlpha = 1; const d = SP(destSys); g.beginPath(); g.arc(d[0], d[1], 14, 0, Math.PI * 2); g.stroke(); }
     const sel = sysOf(MAP.sel); if (sel && sel.id !== SYS) { const [tx, ty] = S(GX.x + sel.dx, GX.z + sel.dz), ok = jumpCheck(sel).ok; g.strokeStyle = ok ? '#5ff0d0' : 'rgba(255,120,110,0.8)'; g.lineWidth = 2; g.beginPath(); g.moveTo(hx, hy); g.lineTo(tx, ty); g.stroke(); g.beginPath(); g.arc(tx, ty, 11, 0, Math.PI * 2); g.stroke(); }
     if (v.k > 0.03 && here !== sol) { g.font = '600 12px "Chakra Petch", sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ff9b3d'; g.fillText('The way home · ' + ly + ' light-years', (hx + ox) / 2, (hy + oy) / 2 - 8); }
-    const pulse = 0.5 + 0.5 * Math.sin(MAP.t / 300);
     for (const s of SYSTEMS) {
       const isHere = s.id === SYS, [x, y] = S(GX.x + s.dx, GX.z + s.dz), c = isHere ? '#5ff0d0' : s.home ? '#ff9b3d' : visitedSys.has(s.id) ? '#c8b8ff' : '#9fb4d8';
       g.fillStyle = c; g.beginPath(); g.arc(x, y, isHere || s.home ? 5 : 4, 0, Math.PI * 2); g.fill();
@@ -3897,11 +4029,19 @@ function drawMap() {
       if (v.k > 0.025 || isHere || s.home) { g.textAlign = 'left'; g.font = '600 12px "Chakra Petch", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.85)'; const t = isHere ? s.name + ' · you are here' : s.name + (v.k > 0.025 ? ' · ' + Math.round(sysDist(here, s)).toLocaleString() + ' ly' : ''); g.strokeText(t, x + 10, y + 4); g.fillStyle = c; g.fillText(t, x + 10, y + 4); }
     }
     const sl = sysOf(MAP.sel), jc = jumpCheck(sl); document.getElementById('mapJump').disabled = !jc.ok;
-    info.textContent = sl && sl.id !== SYS ? sl.name + ' · ' + jc.d.toLocaleString() + ' light-years. ' + jc.why + '.' : 'Tap or click a star to plan a jump. ' + (ship.hyper ? 'The dashed ring shows how far one jump reaches.' : 'Jumping needs a Hyperdrive Core installed in your ship.') + ' Zoom out to see the whole galaxy.';
+    const db = document.getElementById('mapDest'), ab = document.getElementById('mapAuto'), isDest = sl && sl.id === destSys;
+    db.textContent = isDest || (!sl && destSys) ? 'Clear destination' : 'Set destination'; db.disabled = !(sl && sl.id !== SYS) && !destSys;
+    ab.textContent = flight.auto ? 'Autopilot off' : 'Engage autopilot'; ab.disabled = !flight.auto && !(destSys && flight.on && flight.space);
+    const viaTxt = r => r.slice(1).map(id => sysOf(id).name).join(' → ');
+    if (sl && sl.id !== SYS) { const r = gateRoute(SYS, sl.id); info.textContent = sl.name + ' · ' + jc.d.toLocaleString() + ' ly. By gate: ' + (r.length - 1) + ' jump' + (r.length > 2 ? 's' : '') + ' (' + viaTxt(r) + ')' + (ship.hyper || CREATIVE ? '' : ', needs a Hyperdrive Core installed') + '. Hyperdrive: ' + jc.why + '.'; }
+    else if (route) info.textContent = 'Destination: ' + sysOf(destSys).name + ', ' + (route.length - 1) + ' gate jump' + (route.length > 2 ? 's' : '') + ' (' + viaTxt(route) + '). ' + (flight.on && flight.space ? 'Engage autopilot, or warp to each gate yourself and ' + (IS_TOUCH ? 'tap Use' : 'right-click') + ' to jump.' : 'Fly up into space to follow it.');
+    else info.textContent = 'Cyan lines are jump gate links. Tap a star and Set destination to plot a gate route. ' + (ship.hyper ? 'The dashed ring shows how far a direct hyperdrive jump reaches.' : 'Gates and jumps need a Hyperdrive Core in your ship.');
   }
 }
 document.querySelectorAll('#mapTabs .tab').forEach(b => b.addEventListener('click', () => setMapMode(b.dataset.m)));
 document.getElementById('closeMap').onclick = resume;
+document.getElementById('mapDest').onclick = () => { const s = sysOf(MAP.sel); if (s && s.id !== SYS && s.id !== destSys) setDestination(s.id); else { destSys = null; flight.auto = false; waypoint = null; toast('Destination cleared'); } save(); MAP.dirty = true; };
+document.getElementById('mapAuto').onclick = () => { if (flight.auto) { toggleAutopilot(false); MAP.dirty = true; return; } toggleAutopilot(true); if (flight.auto) resume(); };
 document.getElementById('mapJump').onclick = () => { const s = sysOf(MAP.sel), jc = jumpCheck(s); if (!jc.ok) return; if (!CREATIVE) removeItem('warpcell', 1); resume(); startJump(s.id); };
 function pickWorldPt(cx, cy) {   // a tap on the world map picks a spot, or snaps to a marker near it
   const v = MAP.views.world, w = mapCv.clientWidth, h = mapCv.clientHeight, wx = v.cx + (cx - w / 2) / v.k, wz = v.cz + (cy - h / 2) / v.k;
@@ -3987,7 +4127,7 @@ function frame(now) {
 renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer' || c.kind === 'flyer').forEach(c => { const p = landSpot(12, 45, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 2 + rand() * 4; });
-window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
+window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
