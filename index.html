@@ -144,6 +144,18 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
 #ttop { position: absolute; left: 50%; top: calc(10px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); display: flex; gap: 10px; }
 #ttop .tbtn { position: static; }
 .touch #hotbar { pointer-events: auto; touch-action: none; }
+#compass { position: absolute; left: 50%; top: calc(12px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: min(440px, 44vw); height: 40px; background: var(--panel); border: 1px solid var(--panel-edge); -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
+#compass canvas { width: 100%; height: 100%; display: block; }
+.touch #compass { top: calc(68px + env(safe-area-inset-top, 0px)); width: min(340px, 46vw); }
+.card.wide { max-width: 980px; padding: 16px 18px; }
+.maphead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 8px; }
+.maphead h1 { font-size: 24px; margin: 0; flex: 1 1 auto; }
+#mapCanvas { width: 100%; height: min(60vh, 560px); display: block; background: #05090d; border: 1px solid var(--panel-edge); touch-action: none; cursor: grab; }
+.maptools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+.maptools button { padding: 6px 12px; font-size: 12px; }
+#mapInfo { font-size: 13px; color: var(--ink-dim); flex: 1 1 220px; line-height: 1.45; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-dim); margin-top: 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; transform: rotate(45deg); vertical-align: 0; }
 .touch-only { display: none; }
 .touch .touch-only { display: grid; }
 .touch .desk-only { display: none; }
@@ -170,6 +182,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
 <canvas id="game"></canvas>
 <div class="hud" id="hud">
   <div id="crosshair"></div>
+  <div id="compass"><canvas id="compassCv"></canvas></div>
   <svg id="stamina" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="17"></circle><circle class="fg" id="stamFg" cx="22" cy="22" r="17"></circle></svg>
   <div id="vitals"><span class="vlabel">Suit</span><div class="bar" id="hearts"></div><span class="vlabel">Food</span><div class="bar" id="food"></div></div>
   <div id="goals"><h3><b id="goalTitle" style="font-weight:inherit">Ch. 1 · Survive</b> <span id="goalCount"></span></h3><ul id="goalList"></ul></div>
@@ -189,7 +202,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
   <div class="tbtn" id="bBreak">Mine</div>
   <div class="tbtn" id="bPlace">Use</div>
   <div class="tbtn sm" id="bEat">Eat</div>
-  <div id="ttop"><div class="tbtn sm" id="bCraft">Bag</div><div class="tbtn sm" id="bView">View</div><div class="tbtn sm" id="bPause">II</div></div>
+  <div id="ttop"><div class="tbtn sm" id="bCraft">Bag</div><div class="tbtn sm" id="bMap">Map</div><div class="tbtn sm" id="bView">View</div><div class="tbtn sm" id="bPause">II</div></div>
 </div>
 
 <div class="overlay" id="startScreen">
@@ -208,6 +221,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
       <b>1 to 9, wheel</b><span>Choose a hotbar slot</span>
       <b>C or E</b><span>Fabricator and backpack</span>
       <b>V</b><span>Switch between third and first person</span>
+      <b>M</b><span>Maps: this world, the star system and the galaxy</span>
     </div>
     <div class="keys touch-only">
       <b>Left stick</b><span>Move. Push all the way forward to sprint</span>
@@ -217,6 +231,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
       <b>Jump</b><span>Jump, or hold to swim up</span>
       <b>Eat</b><span>Eat the selected food</span>
       <b>Hotbar</b><span>Tap a slot to select it. Bag opens the fabricator</span>
+      <b>Map</b><span>Maps of this world, the star system and the galaxy</span>
     </div>
     <div class="modes"><span>Mode</span><button id="modeSurv" class="ghost">Survival</button><button id="modeCre" class="ghost">Creative</button><em id="modeNote"></em></div>
     <div class="btnrow"><button id="playBtn">Wake up</button><button id="gfxBtn" class="ghost">Graphics: Fancy</button><button id="newBtn" class="ghost" hidden>Start a new game</button></div>
@@ -240,6 +255,15 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
     <div class="grid" id="barGrid"></div>
     <div style="margin-top:16px"><button id="closeCraft">Back outside</button></div>
     <div id="cursorItem" class="slot" hidden></div>
+  </div>
+</div>
+
+<div class="overlay" id="mapScreen" hidden>
+  <div class="card wide">
+    <div class="maphead"><h1 id="mapTitle">World <span>map</span></h1><div class="tabs" id="mapTabs"><button class="tab" data-m="world">World</button><button class="tab" data-m="system">Star system</button><button class="tab" data-m="galaxy">Galaxy</button></div></div>
+    <canvas id="mapCanvas"></canvas>
+    <div class="legend" id="mapLegend"></div>
+    <div class="maptools"><div id="mapInfo"></div><button class="ghost" id="mapZoomOut" aria-label="Zoom out">−</button><button class="ghost" id="mapZoomIn" aria-label="Zoom in">+</button><button class="ghost" id="mapCentre">Centre on me</button><button id="closeMap">Back</button></div>
   </div>
 </div>
 
@@ -309,6 +333,7 @@ const cget = (x, y, z) => y < 0 ? BASALT : (x < 0 || z < 0 || x >= W || z >= D |
 // a packed key for any block position (used for saved changes, machines and lights)
 const idx = (x, y, z) => ((x + 1048576) * 2097152 + (z + 1048576)) * 64 + y;
 const unidx = k => { const y = k % 64, t = (k - y) / 64, z = t % 2097152; return { x: (t - z) / 2097152 - 1048576, y, z: z - 1048576 }; };
+const mapTiles = new Map(), explored = new Set();   // world map: a 16x16 colour tile per chunk, and the chunks you have seen
 const CHUNKS = new Map();                   // chunk key -> { b: blocks, sky, blk: light, top: column heights, lit }
 const ckey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
 let lastCK = -1, lastC = null;
@@ -612,7 +637,7 @@ if (saved && PLANET === 'home') migrateSmallMap(saved, true);
 if (saved && PLANET !== 'home') {
   let loc = null; try { loc = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (e) {}
   loc = loc || {}; if (loc.changes) migrateSmallMap(loc, false);
-  saved.changes = loc.changes || []; saved.machines = loc.machines || []; saved.rovers = loc.rovers || []; saved.pos = loc.pos || null; saved.spawn = loc.spawn || null;
+  saved.changes = loc.changes || []; saved.machines = loc.machines || []; saved.rovers = loc.rovers || []; saved.pos = loc.pos || null; saved.spawn = loc.spawn || null; saved.ex = loc.ex || [];
   saved.ship = Object.assign({}, saved.ship, { pad: null, at: loc.at || null });
 }
 if (saved && Array.isArray(saved.changes)) for (const [i, b] of saved.changes) recordChange(i, b);
@@ -985,7 +1010,7 @@ function streamChunks(budgetMs, maxR) {
   list.sort((a, b) => a[0] - b[0]);
   outer: for (const [, cx, cz] of list) {
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { lightChunk(cx + dx, cz + dz); if (performance.now() - t0 > budgetMs) break outer; }
-    buildChunk(cx, cz); dirty.delete(cx + ',' + cz);
+    buildChunk(cx, cz); dirty.delete(cx + ',' + cz); explored.add(ckey(cx, cz));
     if (performance.now() - t0 > budgetMs) break;
   }
   // forget chunks far behind you (your changes are kept and come back when you return)
@@ -1000,7 +1025,7 @@ function setBlock(x, y, z, b) {
   if (y < 0 || y >= H) return;
   const i = idx(x, y, z), c = getChunk(x >> 4, z >> 4), li = (x & 15) + ((z & 15) << 4) + (y << 8);
   const prev = c.b[li];
-  c.b[li] = b; recordChange(i, b); c.top[(x & 15) + ((z & 15) << 4)] = -1;
+  c.b[li] = b; recordChange(i, b); c.top[(x & 15) + ((z & 15) << 4)] = -1; mapTiles.delete(ckey(x >> 4, z >> 4));
   if (LIGHTS.has(b)) lightBlocks.set(i, { x, y, z, b }); else lightBlocks.delete(i);
   if (MACHINES.has(prev) && prev !== b) unregisterMachine(i);
   if (MACHINES.has(b)) registerMachine(i, x, y, z, b);
@@ -1644,7 +1669,7 @@ function save() {
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
-      rovers: rovers.map(r => [r.pos.x, r.pos.y, r.pos.z, r.yaw, r.fuel, r.kind]), at: ship.at, wv: 3,
+      rovers: rovers.map(r => [r.pos.x, r.pos.y, r.pos.z, r.yaw, r.fuel, r.kind]), at: ship.at, wv: 3, ex: [...explored].slice(-40000),
     };
     const shipG = { installed: ship.installed, launched: ship.launched, fuel: ship.fuel };
     if (PLANET === 'home') localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(glob, local, { ship: Object.assign(shipG, { pad: ship.pad, at: ship.at }) })));
@@ -2853,7 +2878,7 @@ document.getElementById('respawnBtn').onclick = () => {
 document.getElementById('closeShip').onclick = resume;
 document.getElementById('launchBtn').onclick = boardShip;
 document.getElementById('endBtn').onclick = resume;
-canvas.addEventListener('click', () => { if (!document.pointerLockElement && !player.dead && !launch && ['craft', 'ship', 'end'].every(k => screens[k].hidden)) resume(); });
+canvas.addEventListener('click', () => { if (!document.pointerLockElement && !player.dead && !launch && ['craft', 'ship', 'end', 'map'].every(k => screens[k].hidden)) resume(); });
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement) { running = false; mouseDown = false; keys.clear(); if (!saveBlocked) _save(); if (!launch && Object.values(screens).every(s => s.hidden)) show('start'); }
 });
@@ -2872,6 +2897,7 @@ window.addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false;
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('wheel', e => { if (running) selectSlot(sel + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
 window.addEventListener('keydown', e => {
+  if (e.code === 'KeyM' || (e.code === 'Escape' && !screens.map.hidden)) { if (!screens.map.hidden) resume(); else if (running) openMap(); return; }
   if (e.code === 'KeyC' || e.code === 'KeyE') {
     if (!screens.craft.hidden || !screens.ship.hidden) resume();
     else if (running) { autoTab(); openCraft(); }
@@ -3108,6 +3134,7 @@ if (IS_TOUCH) {
   let eatDown = false;
   hold('bEat', () => { if (flight.on) { keys.add('KeyS'); eatDown = 'KeyS'; } else if (CREATIVE || (player.riding && player.riding.kind === 'hopper')) { keys.add('ShiftLeft'); eatDown = 'ShiftLeft'; } else if (running) eat(); }, () => { if (eatDown) { keys.delete(eatDown); eatDown = false; } });
   hold('bCraft', () => { if (running) { autoTab(); openCraft(); } });
+  hold('bMap', () => { if (running) openMap(); });
   hold('bView', () => { cam.first = !cam.first; toast(cam.first ? 'First person' : 'Third person'); });
   hold('bPause', () => { running = false; mouseDown = false; keys.clear(); tmove.x = tmove.y = 0; save(); show('start'); });
   hotbarEl.addEventListener('pointerdown', e => { const s = e.target.closest('.slot'); if (s) { e.preventDefault(); selectSlot([...hotbarEl.children].indexOf(s)); } });
@@ -3128,6 +3155,272 @@ if (saved && saved.rovers) saved.rovers.forEach(r => spawnRover(r[0], r[1], r[2]
 { let a = false; try { a = localStorage.getItem(PLANET_KEY + '-arrive') === '1'; localStorage.removeItem(PLANET_KEY + '-arrive'); } catch (e) {} if (a && shipComplete()) arriveFromSpace(); }
 // a world you have never visited: start beside the landing zone
 if (PLANET !== 'home' && !(saved && saved.pos) && !flight.on) { if (!ship.at) ship.at = shipParkSpot(SPAWN.x, SPAWN.z + 6); const b = besideShip(); player.pos.set(b[0], b[1], b[2]); player.spawn = { x: b[0], y: b[1], z: b[2] }; updateShipModel(); }
+
+// ---------- Maps and compass: a world map that fills in as you explore, the star system, the galaxy, and a compass with markers ----------
+screens.map = document.getElementById('mapScreen');
+if (saved && saved.ex) for (const k of saved.ex) explored.add(k);
+const SYSTEM_NAME = 'Vesk';
+// where things are on this world: your base (respawn point), your vehicles and your starship
+function mapMarkers() {
+  const out = [];
+  if (player.spawn) out.push({ key: 'base', label: 'Base', short: 'B', color: '#ff9b3d', x: player.spawn.x, z: player.spawn.z });
+  for (const rv of rovers) {
+    if (rv === player.riding) continue;
+    const m = rv.kind === 'hopper' ? { label: 'Skyhopper', short: 'H', color: '#9db8ff' } : rv.kind === 'skiff' ? { label: 'Hover Skiff', short: 'K', color: '#ff8ad8' } : { label: 'Rover', short: 'R', color: '#ffd34a' };
+    out.push(Object.assign({ key: rv.kind, x: rv.pos.x, z: rv.pos.z }, m));
+  }
+  if (!flight.on) {
+    let s = null;
+    if (ship.at) s = ship.at; else if (ship.pad != null && machines.get(ship.pad)) { const m = machines.get(ship.pad); s = { x: m.x + 0.5, z: m.z + 0.5 }; }
+    if (s) out.push({ key: 'ship', label: shipComplete() ? 'Starship' : 'Launch Pad', short: 'S', color: '#5ff0d0', x: s.x, z: s.z });
+  }
+  return out;
+}
+const viewerPos = () => flight.on ? flight.pos : player.riding ? player.riding.pos : player.pos;
+const _hd = new THREE.Vector3();
+function heading() { camera.getWorldDirection(_hd); if (flight.on && Math.hypot(_hd.x, _hd.z) < 0.05) { _hd.set(0, 0, -1).applyQuaternion(flight.q); } return Math.atan2(_hd.x, -_hd.z); }   // 0 = north (-z), clockwise
+const wrapA = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+const fmtDist = d => d >= 1000 ? (d / 1000).toFixed(d >= 10000 ? 0 : 1) + 'km' : Math.round(d) + 'm';
+
+// ---- compass along the top of the screen
+const compassEl = document.getElementById('compass'), compassCv = document.getElementById('compassCv'), cctx = compassCv.getContext('2d');
+const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+let compassT = 0;
+function updateCompass() {
+  const showIt = running && !launch && !player.dead && !(flight.on && flight.space);
+  compassEl.hidden = !showIt; if (!showIt) return;
+  if ((compassT = (compassT + 1) % 2) && IS_TOUCH) return;   // every other frame on phones
+  const dpr = Math.min(2, window.devicePixelRatio || 1), w = compassEl.clientWidth, h = compassEl.clientHeight;
+  if (compassCv.width !== Math.round(w * dpr) || compassCv.height !== Math.round(h * dpr)) { compassCv.width = Math.round(w * dpr); compassCv.height = Math.round(h * dpr); }
+  const g = cctx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const hd = heading(), span = Math.PI * 0.6, ppr = w / (span * 2), cx = w / 2;   // the tape shows 108 degrees either side of where you face
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  // ticks every 15 degrees, letters every 45
+  for (let deg = 0; deg < 360; deg += 15) {
+    const a = wrapA(deg * Math.PI / 180 - hd); if (Math.abs(a) > span) continue;
+    const x = cx + a * ppr, major = deg % 45 === 0;
+    if (major) { g.font = '600 ' + (deg % 90 === 0 ? 14 : 11) + 'px "Chakra Petch", sans-serif'; g.fillStyle = deg === 0 ? '#ff9b3d' : deg % 90 === 0 ? '#e8f4f2' : '#8fa6a8'; g.fillText(CARD[deg / 45], x, 13); }
+    else { g.fillStyle = 'rgba(200,240,235,0.45)'; g.fillRect(x - 0.5, 8, 1, 7); }
+  }
+  // markers: a diamond with a letter, and the distance underneath
+  const p = viewerPos();
+  for (const m of mapMarkers()) {
+    const dx = m.x - p.x, dz = m.z - p.z, d = Math.hypot(dx, dz);
+    let a = wrapA(Math.atan2(dx, -dz) - hd); const off = Math.abs(a) > span * 0.92; if (off) a = Math.sign(a) * span * 0.92;
+    const x = cx + a * ppr, y = 25;
+    g.globalAlpha = off ? 0.55 : 1;
+    g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillStyle = m.color; g.fillRect(-5, -5, 10, 10); g.restore();
+    g.font = '700 8px "Chakra Petch", sans-serif'; g.fillStyle = '#0b1216'; g.fillText(m.short, x, y + 0.5);
+    g.font = '600 9px "Chakra Petch", sans-serif'; g.fillStyle = m.color; g.fillText(d < 4 ? 'here' : fmtDist(d), x, 36);
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = '#5ff0d0'; g.beginPath(); g.moveTo(cx - 5, 0); g.lineTo(cx + 5, 0); g.lineTo(cx, 6); g.fill();
+}
+
+// ---- world map tiles: one colour per column, from the top block's texture, shaded by height
+const BLOCK_RGB = [];
+function blockRGB(b) {
+  let c = BLOCK_RGB[b]; if (c) return c;
+  const ti = BLOCK_TEX[b] ? texOf(b, 'top') : null; c = [110, 110, 120];
+  if (ti != null) {
+    const d = actx.getImageData((ti % AN) * CELL + 8, Math.floor(ti / AN) * CELL + 8, 16, 16).data; let r = 0, gg = 0, bb = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { r += d[i]; gg += d[i + 1]; bb += d[i + 2]; n++; }
+    if (n) c = [r / n, gg / n, bb / n];
+  }
+  return (BLOCK_RGB[b] = c);
+}
+const HAS_SEA = PLANET === 'home';
+function mapTileOf(cx, cz) {
+  const k = ckey(cx, cz); let t = mapTiles.get(k); if (t) return t;
+  const c = getChunk(cx, cz), x0 = cx * CH, z0 = cz * CH, hs = new Int16Array(256); t = new Uint8ClampedArray(1024);
+  for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) hs[lx + lz * 16] = colTop(x0 + lx, z0 + lz);
+  for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+    const i = lx + lz * 16, h = hs[i], b = h > 0 ? c.b[lx + (lz << 4) + ((h - 1) << 8)] : BASALT;
+    let [r, g, bl] = blockRGB(b);
+    const hn = hs[(lx ? lx - 1 : 0) + (lz ? lz - 1 : 0) * 16];
+    let f = 1 + Math.max(-0.28, Math.min(0.28, (h - hn) * 0.1)) + (h - 14) * 0.007;
+    r *= f; g *= f; bl *= f;
+    if (HAS_SEA && h <= WATER) { const m = Math.min(0.92, 0.6 + (WATER + 1 - h) * 0.05); r = r * (1 - m) + 34 * m; g = g * (1 - m) + 112 * m; bl = bl * (1 - m) + 150 * m; }
+    t[i * 4] = r; t[i * 4 + 1] = g; t[i * 4 + 2] = bl; t[i * 4 + 3] = 255;
+  }
+  mapTiles.set(k, t);
+  if (mapTiles.size > 8000) { let n = 0; for (const kk of mapTiles.keys()) { mapTiles.delete(kk); if (++n > 1000) break; } }
+  return t;
+}
+const inCore = (cx, cz) => cx >= 0 && cz >= 0 && cx < W / CH && cz < D / CH;
+const knownChunk = (cx, cz) => inCore(cx, cz) || explored.has(ckey(cx, cz));
+
+// ---- the map screen
+const mapCv = document.getElementById('mapCanvas'), mctx = mapCv.getContext('2d');
+const offCv = document.createElement('canvas'), offCtx = offCv.getContext('2d');
+const MAP = { mode: 'world', dirty: true, missing: [], views: { world: null, system: null, galaxy: null }, ptrs: new Map(), pinch: 0, t: 0 };
+const PCOL = { home: '#38b5aa', ashfall: '#d9814a', rime: '#e4eef8', giant: '#ecc58e' };
+const SUN = { x: 4800, z: -3000 };
+const BELT = (() => { let s = 99; const r = () => (s = s * 16807 % 2147483647) / 2147483647; const a = []; for (let i = 0; i < 700; i++) { const t = r() * Math.PI * 2, d = 900 + r() * 500; a.push([Math.cos(t) * d, Math.sin(t) * d - 400, r()]); } return a; })();
+const GX = { x: -19200, z: 11500 };   // where Vesk sits in the galaxy, in light-years from the core
+const SYSTEMS = [
+  { name: SYSTEM_NAME, dx: 0, dz: 0, here: true, note: 'You are here. 1 star, 4 worlds and an asteroid belt' },
+  { name: "Orrin's Lantern", dx: 900, dz: -520, note: 'Uncharted. A white dwarf with a ringed world' },
+  { name: 'Tessaly Drift', dx: -1380, dz: 720, note: 'Uncharted. Twin ice giants' },
+  { name: 'Kael-4', dx: 1720, dz: 1180, note: 'Uncharted. Strong radio signals' },
+  { name: 'The Cinder Pair', dx: -640, dz: -1700, note: 'Uncharted. Two red suns orbiting each other' },
+  { name: 'Nimbra', dx: -2500, dz: -880, note: 'Uncharted. A blue giant star' },
+  { name: 'Sol (home)', dx: -3480, dz: -2352, home: true, note: 'Home, where your colony ship came from' },
+];
+const GSTARS = (() => { let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647; const a = [];
+  for (let i = 0; i < 5200; i++) { const arm = i % 2, t = r() ** 0.8 * 3.2, d = 2500 + t * 14500, ang = arm * Math.PI + t * 1.9 + (r() - 0.5) * 0.55 * (1.2 - t / 4); const sp = (r() - 0.5) * 2600 * (0.4 + t / 3);
+    a.push([Math.cos(ang) * d + sp, Math.sin(ang) * d + (r() - 0.5) * 2600, r()]); }
+  for (let i = 0; i < 1600; i++) { const d = r() ** 2 * 7000, ang = r() * Math.PI * 2; a.push([Math.cos(ang) * d, Math.sin(ang) * d * 0.8, r() + 0.6]); }
+  return a; })();
+const BGSTARS = (() => { let s = 3; const r = () => (s = s * 16807 % 2147483647) / 2147483647; return Array.from({ length: 260 }, () => [r(), r(), r()]); })();
+
+function defaultView(mode) {
+  const w = mapCv.clientWidth || 800, h = mapCv.clientHeight || 500, p = viewerPos();
+  if (mode === 'world') return { k: IS_TOUCH ? 1.5 : 2, cx: p.x, cz: p.z, min: 0.5, max: 10 };
+  if (mode === 'system') { const fit = Math.min(w / 9800, h / 7400); return { k: fit, cx: 800, cz: -1700, min: fit * 0.6, max: fit * 10 }; }
+  const fit = Math.min(w / 8000, h / 5400); return { k: fit, cx: GX.x - 1300, cz: GX.z - 600, min: Math.min(w, h) / 46000, max: fit * 6 };
+}
+function setMapMode(mode) {
+  MAP.mode = mode; if (!MAP.views[mode]) MAP.views[mode] = defaultView(mode);
+  document.querySelectorAll('#mapTabs .tab').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
+  document.getElementById('mapTitle').innerHTML = mode === 'world' ? (PLANET === 'home' ? 'Your <span>world</span>' : PCFG.name + ' <span>map</span>') : mode === 'system' ? SYSTEM_NAME + ' <span>system</span>' : 'The <span>galaxy</span>';
+  document.getElementById('mapCentre').textContent = mode === 'galaxy' ? 'Show ' + SYSTEM_NAME : mode === 'system' ? 'Show the whole system' : 'Centre on me';
+  const L = document.getElementById('mapLegend'), dot = (c, t) => '<span><i style="background:' + c + '"></i>' + t + '</span>';
+  if (mode === 'world') L.innerHTML = dot('#ffffff', 'You') + dot('#ff9b3d', 'Base (where you respawn)') + dot('#5ff0d0', 'Starship') + dot('#ffd34a', 'Rover') + dot('#9db8ff', 'Skyhopper') + dot('#ff8ad8', 'Hover Skiff');
+  else if (mode === 'system') {
+    const v = id => done.has(id) ? ', visited' : '';
+    L.innerHTML = dot(PCOL.home, 'Your world: green islands, acid storms. Landing zone') + dot(PCOL.ashfall, 'Ashfall: desert, dust storms, Solarite. Landing zone' + v('ashfall')) + dot(PCOL.rime, 'Rime: ice moon, ice storms, Cryolite. Landing zone' + v('rime')) + dot(PCOL.giant, 'Gas giant: no surface to land on') + dot('#8a8078', 'Asteroid belt');
+  } else L.innerHTML = SYSTEMS.map(s => dot(s.here ? '#5ff0d0' : s.home ? '#ff9b3d' : '#8fa6c8', '<b style="color:var(--ink)">' + s.name + '</b>' + (s.here ? '' : ' · ' + Math.round(Math.hypot(s.dx, s.dz)).toLocaleString() + ' light-years') + '. ' + s.note)).join('');
+  MAP.dirty = true; drawMap();
+}
+function openMap(mode) {
+  running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('map');
+  MAP.views.world = null; if (flight.on && flight.space) MAP.views.system = null;
+  setMapMode(mode || (flight.on && flight.space ? 'system' : 'world'));
+  if (!MAP.raf) MAP.raf = requestAnimationFrame(mapLoop);
+}
+function mapLoop(now) {
+  MAP.raf = 0; if (screens.map.hidden) return;
+  // fill in missing world tiles a few at a time, nearest the middle first
+  if (MAP.mode === 'world' && MAP.missing.length) { const t0 = performance.now(); while (MAP.missing.length && performance.now() - t0 < (IS_TOUCH ? 8 : 12)) { const [, cx, cz] = MAP.missing.shift(); mapTileOf(cx, cz); } MAP.dirty = true; }
+  if (MAP.mode !== 'world') MAP.dirty = true;   // the "you are here" ring pulses
+  MAP.t = now; if (MAP.dirty) drawMap();
+  MAP.raf = requestAnimationFrame(mapLoop);
+}
+function sizeMapCanvas() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), w = mapCv.clientWidth, h = mapCv.clientHeight;
+  if (mapCv.width !== Math.round(w * dpr) || mapCv.height !== Math.round(h * dpr)) { mapCv.width = Math.round(w * dpr); mapCv.height = Math.round(h * dpr); }
+  return { dpr, w, h };
+}
+function drawMarker(g, x, y, m, label) {
+  g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillStyle = m.color; g.strokeStyle = '#0b1216'; g.lineWidth = 2; g.strokeRect(-6, -6, 12, 12); g.fillRect(-6, -6, 12, 12); g.restore();
+  g.font = '700 9px "Chakra Petch", sans-serif'; g.fillStyle = '#0b1216'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m.short, x, y + 0.5);
+  if (label) { g.font = '600 12px "Chakra Petch", sans-serif'; g.textAlign = 'left'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.85)'; g.strokeText(label, x + 11, y); g.fillStyle = m.color; g.fillText(label, x + 11, y); }
+}
+function drawArrow(g, x, y, ang, color, size = 9) {
+  g.save(); g.translate(x, y); g.rotate(ang); g.beginPath(); g.moveTo(0, -size * 1.3); g.lineTo(size * 0.85, size); g.lineTo(0, size * 0.45); g.lineTo(-size * 0.85, size); g.closePath();
+  g.fillStyle = color; g.strokeStyle = '#0b1216'; g.lineWidth = 2; g.stroke(); g.fill(); g.restore();
+}
+function drawMap() {
+  MAP.dirty = false; const { dpr, w, h } = sizeMapCanvas(), g = mctx, v = MAP.views[MAP.mode]; if (!v || !w) return;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#05090d'; g.fillRect(0, 0, w, h);
+  const S = (x, z) => [(x - v.cx) * v.k + w / 2, (z - v.cz) * v.k + h / 2];
+  const info = document.getElementById('mapInfo');
+  if (MAP.mode === 'world') {
+    const x0 = v.cx - w / 2 / v.k, z0 = v.cz - h / 2 / v.k, x1 = v.cx + w / 2 / v.k, z1 = v.cz + h / 2 / v.k;
+    const cx0 = Math.floor(x0 / CH), cz0 = Math.floor(z0 / CH), cx1 = Math.floor(x1 / CH), cz1 = Math.floor(z1 / CH);
+    const bw = (cx1 - cx0 + 1) * CH, bh = (cz1 - cz0 + 1) * CH;
+    if (offCv.width !== bw || offCv.height !== bh) { offCv.width = bw; offCv.height = bh; }
+    const img = offCtx.createImageData(bw, bh), d = img.data; MAP.missing = [];
+    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+      const ox = (cx - cx0) * CH, oz = (cz - cz0) * CH;
+      if (!knownChunk(cx, cz)) { for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) { const o = ((oz + lz) * bw + ox + lx) * 4, e = (lx === 0 || lz === 0) && ((cx & 3) === 0 || (cz & 3) === 0); d[o] = e ? 18 : 10; d[o + 1] = e ? 28 : 16; d[o + 2] = e ? 36 : 22; d[o + 3] = 255; } continue; }
+      const t = mapTiles.get(ckey(cx, cz));
+      if (!t) { MAP.missing.push([Math.hypot(cx * CH + 8 - v.cx, cz * CH + 8 - v.cz), cx, cz]); for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) { const o = ((oz + lz) * bw + ox + lx) * 4; d[o] = 22; d[o + 1] = 34; d[o + 2] = 40; d[o + 3] = 255; } continue; }
+      for (let lz = 0; lz < 16; lz++) d.set(t.subarray(lz * 64, lz * 64 + 64), ((oz + lz) * bw + ox) * 4);
+    }
+    MAP.missing.sort((a, b) => a[0] - b[0]);
+    offCtx.putImageData(img, 0, 0); g.imageSmoothingEnabled = false;
+    const [sx, sy] = S(cx0 * CH, cz0 * CH); g.drawImage(offCv, sx, sy, bw * v.k, bh * v.k);
+    // markers, then you on top
+    const p = viewerPos();
+    for (const m of mapMarkers()) {
+      let [x, y] = S(m.x, m.z); const off = x < 10 || y < 10 || x > w - 10 || y > h - 10;
+      if (off) { x = Math.max(12, Math.min(w - 12, x)); y = Math.max(12, Math.min(h - 12, y)); g.globalAlpha = 0.7; }   // things off the edge sit on the border
+      drawMarker(g, x, y, m, off ? null : m.label + ' · ' + fmtDist(Math.hypot(m.x - p.x, m.z - p.z))); g.globalAlpha = 1;
+    }
+    const [px, py] = S(p.x, p.z); drawArrow(g, px, py, heading(), '#ffffff');
+    // north marker and scale bar
+    g.font = '700 14px "Chakra Petch", sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ff9b3d'; g.fillText('N', w - 22, 22); g.fillRect(w - 23, 30, 2, 14);
+    const sc = [16, 32, 64, 128, 256, 512].find(n => n * v.k > 70) || 512; g.fillStyle = '#c8dcdc'; g.fillRect(16, h - 18, sc * v.k, 3); g.font = '600 11px "Chakra Petch", sans-serif'; g.textAlign = 'left'; g.fillText(sc + ' blocks', 16, h - 26);
+    info.textContent = 'You are at ' + Math.round(p.x) + ', ' + Math.round(p.z) + '. The map fills in as you explore. Drag to look around' + (IS_TOUCH ? ', pinch to zoom.' : ', scroll to zoom.');
+  } else if (MAP.mode === 'system') {
+    for (const s of BGSTARS) { g.fillStyle = 'rgba(220,235,255,' + (0.25 + s[2] * 0.5) + ')'; g.fillRect(s[0] * w, s[1] * h, 1.2, 1.2); }
+    const [bx, by] = S(0, -400); g.strokeStyle = 'rgba(160,150,140,0.08)'; g.lineWidth = Math.max(2, 500 * v.k); g.beginPath(); g.arc(bx, by, 1150 * v.k, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(170,160,150,0.7)'; for (const a of BELT) { const [x, y] = S(a[0], a[1]); g.fillRect(x, y, 1 + a[2] * 1.5, 1 + a[2] * 1.5); }
+    const [sx, sy] = S(SUN.x, SUN.z), sr = Math.max(8, 160 * v.k), grd = g.createRadialGradient(sx, sy, 0, sx, sy, sr * 3.5);
+    grd.addColorStop(0, 'rgba(255,244,208,1)'); grd.addColorStop(0.3, 'rgba(255,216,144,0.6)'); grd.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = grd; g.beginPath(); g.arc(sx, sy, sr * 3.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff4d0'; g.beginPath(); g.arc(sx, sy, sr, 0, Math.PI * 2); g.fill();
+    const label = (x, y, t, sub, c) => { g.textAlign = 'center'; g.font = '600 13px "Chakra Petch", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.85)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); if (sub) { g.font = '500 11px "Chakra Petch", sans-serif'; g.strokeText(sub, x, y + 14); g.fillStyle = '#8fa6a8'; g.fillText(sub, x, y + 14); } };
+    label(sx, sy + sr + 18, SYSTEM_NAME, 'the sun', '#ffe0a0');
+    const pulse = 0.5 + 0.5 * Math.sin(MAP.t / 300);
+    for (const P of PLANETS) {
+      const key = P.key || 'giant', [x, y] = S(P.pos.x, P.pos.z), r = Math.max(5, P.r * v.k), col = PCOL[key];
+      if (P.key) { g.strokeStyle = col; g.globalAlpha = 0.35; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + 4, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
+      g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(x, y, r, Math.PI * 0.75, Math.PI * 1.75, true); g.fill();   // the night side, away from the sun
+      if (key === 'giant') { g.strokeStyle = 'rgba(241,211,168,0.55)'; g.lineWidth = Math.max(1, r * 0.12); g.beginPath(); g.ellipse(x, y, r * 1.7, r * 0.5, -0.35, 0, Math.PI * 2); g.stroke(); }
+      const nm = P.key === 'home' ? 'Your world' : P.key ? P.name : 'Gas giant';
+      const here = !(flight.on && flight.space) && P.key === PLANET;
+      label(x, y + r + 18, nm, here ? 'You are here' : P.key ? (done.has(P.key) || P.key === 'home' ? 'Landing zone · visited' : 'Landing zone') : 'No landing', here ? '#5ff0d0' : '#e8f4f2');
+      if (here) { g.strokeStyle = '#5ff0d0'; g.lineWidth = 2; g.globalAlpha = 0.4 + pulse * 0.6; g.beginPath(); g.arc(x, y, r + 9 + pulse * 5, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
+    }
+    if (flight.on && flight.space) { const [x, y] = S(flight.pos.x, flight.pos.z); _hd.set(0, 0, -1).applyQuaternion(flight.q); drawArrow(g, x, y, Math.atan2(_hd.x, -_hd.z), '#5ff0d0', 8); label(x, y + 24, 'Your ship', '', '#5ff0d0'); }
+    info.textContent = 'The ' + SYSTEM_NAME + ' system: one star, four worlds and an asteroid belt. Fly into any world with a landing zone to land there. Drag to look around.';
+  } else {
+    // the galaxy: two spiral arms around a bright core
+    for (const s of BGSTARS) { g.fillStyle = 'rgba(220,230,255,' + (0.12 + s[2] * 0.3) + ')'; g.fillRect(s[0] * w, s[1] * h, 1, 1); }
+    const core = S(0, 0), cr = 7000 * v.k, grd = g.createRadialGradient(core[0], core[1], 0, core[0], core[1], cr);
+    grd.addColorStop(0, 'rgba(255,236,200,0.55)'); grd.addColorStop(0.4, 'rgba(200,170,255,0.16)'); grd.addColorStop(1, 'rgba(120,100,200,0)'); g.fillStyle = grd; g.beginPath(); g.arc(core[0], core[1], cr, 0, Math.PI * 2); g.fill();
+    for (const s of GSTARS) { const [x, y] = S(s[0], s[1]); if (x < -2 || y < -2 || x > w + 2 || y > h + 2) continue; const b = Math.min(1, s[2]); g.fillStyle = s[2] > 0.92 ? 'rgba(170,200,255,' + (0.4 + b * 0.5) + ')' : s[2] > 0.6 ? 'rgba(255,226,190,' + (0.3 + b * 0.4) + ')' : 'rgba(210,214,255,' + (0.18 + b * 0.35) + ')'; const sz = v.k > 0.05 ? 2 : 1.3; g.fillRect(x, y, sz, sz); }
+    const here = SYSTEMS[0], [hx, hy] = S(GX.x, GX.z), sol = SYSTEMS[SYSTEMS.length - 1], [ox, oy] = S(GX.x + sol.dx, GX.z + sol.dz);
+    g.setLineDash([6, 6]); g.strokeStyle = 'rgba(255,155,61,0.7)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(hx, hy); g.lineTo(ox, oy); g.stroke(); g.setLineDash([]);
+    const ly = Math.round(Math.hypot(sol.dx, sol.dz)).toLocaleString();
+    if (v.k > 0.03) { g.font = '600 12px "Chakra Petch", sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ff9b3d'; g.fillText('The way home · ' + ly + ' light-years', (hx + ox) / 2, (hy + oy) / 2 - 8); }
+    const pulse = 0.5 + 0.5 * Math.sin(MAP.t / 300);
+    for (const s of SYSTEMS) {
+      const [x, y] = S(GX.x + s.dx, GX.z + s.dz), c = s.here ? '#5ff0d0' : s.home ? '#ff9b3d' : '#9fb4d8';
+      g.fillStyle = c; g.beginPath(); g.arc(x, y, s.here || s.home ? 5 : 4, 0, Math.PI * 2); g.fill();
+      if (s.here) { g.strokeStyle = c; g.lineWidth = 2; g.globalAlpha = 0.4 + pulse * 0.6; g.beginPath(); g.arc(x, y, 10 + pulse * 5, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
+      if (v.k > 0.025 || s.here || s.home) { g.textAlign = 'left'; g.font = '600 12px "Chakra Petch", sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(4,8,12,0.85)'; const t = s.here ? s.name + ' · you are here' : s.home ? s.name : s.name + ' · locked'; g.strokeText(t, x + 10, y + 4); g.fillStyle = c; g.fillText(t, x + 10, y + 4); }
+    }
+    info.textContent = (done.has('hyperdrive') ? 'You have built a Hyperdrive Core. ' : 'Other star systems need a Hyperdrive Core, made at the Assembler. ') + 'Jumping between systems comes with the journey home. Zoom out to see the whole galaxy.';
+  }
+}
+document.querySelectorAll('#mapTabs .tab').forEach(b => b.addEventListener('click', () => setMapMode(b.dataset.m)));
+document.getElementById('closeMap').onclick = resume;
+const zoomMap = (f, ax, ay) => {
+  const v = MAP.views[MAP.mode]; if (!v) return; const w = mapCv.clientWidth, h = mapCv.clientHeight; ax = ax == null ? w / 2 : ax; ay = ay == null ? h / 2 : ay;
+  const wx = v.cx + (ax - w / 2) / v.k, wz = v.cz + (ay - h / 2) / v.k; v.k = Math.max(v.min, Math.min(v.max, v.k * f));
+  v.cx = wx - (ax - w / 2) / v.k; v.cz = wz - (ay - h / 2) / v.k; MAP.dirty = true;
+};
+document.getElementById('mapZoomIn').onclick = () => zoomMap(1.5);
+document.getElementById('mapZoomOut').onclick = () => zoomMap(1 / 1.5);
+document.getElementById('mapCentre').onclick = () => { MAP.views[MAP.mode] = defaultView(MAP.mode); MAP.dirty = true; };
+mapCv.addEventListener('wheel', e => { e.preventDefault(); const r = mapCv.getBoundingClientRect(); zoomMap(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+mapCv.addEventListener('pointerdown', e => { try { mapCv.setPointerCapture(e.pointerId); } catch (err) {} MAP.ptrs.set(e.pointerId, [e.clientX, e.clientY]); MAP.pinch = 0; });
+mapCv.addEventListener('pointermove', e => {
+  const prev = MAP.ptrs.get(e.pointerId), v = MAP.views[MAP.mode]; if (!prev || !v) return;
+  if (MAP.ptrs.size === 1) { v.cx -= (e.clientX - prev[0]) / v.k; v.cz -= (e.clientY - prev[1]) / v.k; MAP.dirty = true; }
+  MAP.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (MAP.ptrs.size === 2) {
+    const [a, b] = [...MAP.ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = mapCv.getBoundingClientRect();
+    if (MAP.pinch) zoomMap(d / MAP.pinch, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); MAP.pinch = d;
+  }
+});
+const endPtr = e => { MAP.ptrs.delete(e.pointerId); MAP.pinch = 0; };
+mapCv.addEventListener('pointerup', endPtr); mapCv.addEventListener('pointercancel', endPtr);
+window.addEventListener('resize', () => { if (!screens.map.hidden) MAP.dirty = true; });
 
 // ---------- Main loop ----------
 streamChunks(1e9, 60);   // the area around you is ready before the first frame
@@ -3150,7 +3443,7 @@ function frame(now) {
   stateEl.textContent = flight.on ? flightHUD() : player.flying ? 'Flying' : player.riding ? player.riding.name + ' · Fuel ' + (CREATIVE ? '∞' : Math.round(player.riding.fuel) + '%') : player.pos.y + 0.7 < WATER_SURF ? 'Swimming' : player.food <= 0 ? 'Starving' : player.grounded ? 'On foot' : 'Airborne';
   if (nameTimer > 0) { nameTimer -= dt; if (nameTimer <= 0) itemNameEl.style.opacity = 0; }
   beacon.material.opacity = 0.2 + Math.sin(now / 500) * 0.08;
-  updatePolish(dt); SND.update(dt);
+  updatePolish(dt); SND.update(dt); updateCompass();
   renderer.clear();
   renderer.render(flight.on && flight.space ? spaceScene : scene, camera);
   if (cam.first && !launch && !player.dead && !flight.on) { updateViewModel(dt); renderer.clearDepth(); renderer.render(viewScene, viewCam); }
@@ -3160,7 +3453,7 @@ function frame(now) {
 renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer').forEach(c => { const p = landSpot(12, 45, false); if (p) spawn(c, p); else c.respawnT = 3; });
-window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel };
+window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers };
 requestAnimationFrame(frame);
 })();
 </script>
