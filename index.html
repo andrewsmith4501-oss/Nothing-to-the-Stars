@@ -2466,6 +2466,12 @@ function updateFlight(dt) {
     if (f.space && boost && !nearWorld) { f.charge += dt; if (f.charge > 1 && !f.pulse) { f.pulse = true; SND.launch(); } } else { f.charge = 0; f.pulse = false; }
     const target = f.space ? (f.pulse ? 900 : (20 + f.throttle * 110) * (boost ? 2 : 1)) : (8 + f.throttle * 34) * (boost ? 2.1 : 1);
     f.speed += (target - f.speed) * Math.min(1, dt * (f.pulse ? 0.8 : 1.6));
+    if (f.escape) {   // bounced off a world you can't land on: the autopilot turns you around and carries you clear
+      const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), f.escape.dir, new THREE.Vector3(0, 1, 0).applyQuaternion(f.q));
+      f.q.slerp(_q.setFromRotationMatrix(m), Math.min(1, dt * 3)); f.speed = 70; f.pulse = false;
+      f.pos.addScaledVector(f.escape.dir, 70 * dt);
+      if ((f.escape.t -= dt) <= 0) f.escape = null;
+    }
     const fwd = _v.set(0, 0, -1).applyQuaternion(f.q); f.pos.addScaledVector(fwd, f.speed * dt);
     f.bumpT -= dt;
     if (!f.space) {
@@ -2483,7 +2489,7 @@ function updateFlight(dt) {
         if (d < P.r + 25) {
           if (P.key === PLANET) { leaveSpace(); break; }
           if (P.key) { travelTo(P); break; }
-          f.pos.copy(P.pos).addScaledVector(_v.copy(f.pos).sub(P.pos).normalize(), P.r + 26); f.speed = Math.min(f.speed, 15);
+          const out = f.pos.clone().sub(P.pos).normalize(); f.pos.copy(P.pos).addScaledVector(out, P.r + 30); f.escape = { dir: out, t: 2 }; f.pulse = false; f.charge = 0;
           if (f.bumpT <= 0) { toast('The gas giant has no solid ground, only crushing storms. Try Ashfall or Rime'); f.bumpT = 6; }
         }
       }
