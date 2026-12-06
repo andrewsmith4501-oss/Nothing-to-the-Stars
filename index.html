@@ -5203,7 +5203,7 @@ if (CREATIVE && !saved) renderHotbar();
 // rovers from the save need the shadow helpers above, so they are restored here
 if (saved && saved.rovers) saved.rovers.forEach(r => spawnRover(r[0], r[1], r[2], r[3], r[4], VEH[r[5]] ? r[5] : 'rover'));
 if (saved && saved.vs) saved.vs.forEach(k => visitedSys.add(k));
-if (saved && saved.wp) waypoint = saved.wp;
+let waypoint = saved && saved.wp ? saved.wp : null;   // { sys, name }, declared before startInSpace below can use it
 if (saved && saved.sys && saved.sys !== WORLD_SYS && SYSDEF[saved.sys] && shipComplete()) startInSpace(saved.sys);
 { let a = false; try { a = localStorage.getItem(PLANET_KEY + '-arrive') === '1'; localStorage.removeItem(PLANET_KEY + '-arrive'); } catch (e) {} if (a && shipComplete()) arriveFromSpace(); }
 // a world you have never visited: start beside the landing zone
@@ -5246,7 +5246,6 @@ const compassEl = document.getElementById('compass'), compassCv = document.getEl
 const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 let compassT = 0;
 // ---- space navigation: a compass relative to your ship, on-screen markers and a waypoint you pick on the star system map (or with T)
-let waypoint = null;   // { sys, name }
 const _sunV = new THREE.Vector3();
 function spaceBodies() {
   const d = SYSDEF[SYS], out = PLANETS.map(P => ({ name: P.key === 'home' ? 'Your world' : P.name === 'the gas giant' ? 'Gas giant' : P.name.replace(/^the /, 'The '), pos: P.pos, r: P.r, col: P.col || '#cccccc', land: !!P.key }));
