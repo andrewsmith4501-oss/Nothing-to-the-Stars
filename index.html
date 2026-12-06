@@ -61,6 +61,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: #070b10; col
 #quests h3 { color: var(--glow); }
 #quests .q { margin: 3px 0; } #quests .q b { display: block; font-weight: 600; } #quests .q i { display: block; font-style: normal; color: var(--ink-dim); font-size: 12px; }
 #quests .q.ready i { color: var(--glow); }
+#quests .q.main b { color: var(--accent); } #stPeople { margin: 8px 0 4px; } #stPeople button { width: 100%; }
 .talkopts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; align-items: stretch; }
 .talkopts button { text-align: left; }
 #qlogList { max-height: 60vh; overflow-y: auto; }
@@ -302,6 +303,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
     <h1 id="stTitle">Space <span>station</span></h1>
     <p id="stNote"></p>
     <div id="stBar"></div>
+    <div id="stPeople"></div>
     <div class="tabs" id="stTabs"><button class="tab" data-t="trade">Trade</button><button class="tab" data-t="repair">Repairs</button><button class="tab" data-t="mods">Ship upgrades</button><button class="tab" data-t="paint">Paint shop</button></div>
     <div id="stBody"></div>
     <div class="btnrow" style="margin-top:16px"><button id="undockBtn">Undock</button></div>
@@ -333,6 +335,17 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
     <p>You started with a cracked pod and nothing else. Now your own starship has punched through the sky. Your world turns below you, the gas giant hangs in the dark and home is somewhere out among the stars.</p>
     <p>Fly around and try the pulse drive. Two more worlds are out there: Ashfall, a red desert, and Rime, an ice moon. Fly into either one to land, or dive back toward your own world. Finding the way home comes in the next part of the build.</p>
     <button id="endBtn">Keep flying</button>
+  </div>
+</div>
+
+<div class="overlay" id="mqEndScreen" hidden>
+  <div class="card">
+    <div class="log">Main quest complete</div>
+    <h1>Echoes of the <span>Wayfarers</span></h1>
+    <p>The Wayfarers were people of the blue world who went out among the stars and never came back. They lit the road for whoever came after them, and you followed it all the way home. Every gate in the galaxy is singing now.</p>
+    <p id="mqEndStats"></p>
+    <p>Your hyperdrive can now reach any star in one jump, and the Wayfarer paint scheme is waiting at every station. Oru Venn at the Vesk Waystation will want to hear how it ended.</p>
+    <button id="mqEndBtn">Keep exploring</button>
   </div>
 </div>
 
@@ -843,11 +856,19 @@ if (GENW) {
   STRUCTS.push(Object.assign({ type: 'settle', r: 13, si: 0, seed: GENW.seed + 11 }, findLand(55, 110, 12)));
   STRUCTS.push(Object.assign({ type: 'settle', r: 13, si: 1, seed: GENW.seed + 23 }, findLand(220, 420, 12)));
   STRUCTS.push(Object.assign({ type: 'site', r: 7, si: 2, seed: GENW.seed + 37 }, findLand(300, 560, 6)));
+  if (['vesk.shard', 'orrin.lumen', 'tessaly.fenn', 'kael.k4', 'cinder.flint', 'sol.moon'].includes(PLANET)) STRUCTS.push(Object.assign({ type: 'waystone', r: 7, si: 3, seed: GENW.seed + 51 }, findLand(120, 240, 6)));
 }
 const structAt = (x, z, pad) => STRUCTS.find(s => Math.abs(x - s.x) <= s.r + pad && Math.abs(z - s.z) <= s.r + pad);
 // builds one structure; put() clips it to the chunk being generated, so it runs once per chunk it touches
 function buildStruct(s, put) {
   const R = seededRng(s.seed), y = s.y;
+  if (s.type === 'waystone') {   // an ancient Waystone: obsidian ring, a tapering obelisk with glowing inlays, four standing stones
+    for (let dx = -7; dx <= 7; dx++) for (let dz = -7; dz <= 7; dz++) { const d = Math.hypot(dx, dz); if (d > 7.5) continue; for (let k = 1; k < 16; k++) put(s.x + dx, y + k, s.z + dz, AIR); if (d < 6.6) put(s.x + dx, y, s.z + dz, d > 5.4 ? OBSIDIAN : d < 2.6 ? CRYSTAL : BASALT); }
+    for (let k = 1; k <= 12; k++) { const w = k <= 7 ? 1 : 0; for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) put(s.x + dx, y + k, s.z + dz, w && k % 3 === 0 && (dx === 0 || dz === 0) && (dx || dz) ? CRYSTAL : OBSIDIAN); }
+    put(s.x, y + 13, s.z, CRYSTAL); put(s.x, y + 14, s.z, CRYSTAL);
+    for (const [dx, dz] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) { for (let k = 1; k <= 3; k++) put(s.x + dx, y + k, s.z + dz, OBSIDIAN); put(s.x + dx, y + 4, s.z + dz, CRYSTAL); }
+    return;
+  }
   if (s.type === 'site') {   // a crashed survey probe: torn hull, scattered plates and a blinking beacon
     for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) { const d = Math.hypot(dx, dz); if (d < 6.5) { for (let k = 1; k < 7; k++) put(s.x + dx, y + k, s.z + dz, AIR); if (d < 3.5 + R() * 2) put(s.x + dx, y, s.z + dz, BASALT); } }
     const hull = [[0, 1, 0], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [1, 1, 1], [0, 2, 0], [1, 2, 0], [-1, 2, 1], [2, 1, -1], [-2, 1, 1], [0, 3, 0], [1, 3, 1]];
@@ -1793,6 +1814,7 @@ const ITEMS = {
   hyperdrive: { name: 'Hyperdrive Core', color: '#b48cff' },
   warpcell: { name: 'Warp Cell', color: '#c89bff' },
   patch: { name: 'Hull Patch', color: '#e0e6ee' },
+  reskey: { name: 'Resonance Key', color: '#ffd27a' },
   salt: { name: 'Salt Crust', color: '#ece8e2', block: SALT },
   obsidian: { name: 'Obsidian', color: '#2a2434', block: OBSIDIAN },
   magma: { name: 'Magma Rock', color: '#ff7a1e', block: MAGMA },
@@ -1899,6 +1921,7 @@ sprite('solarite', g => { g.poly([[3, 7], [6, 3], [11, 3], [14, 7], [12, 13], [5
 sprite('cryolite', g => { g.poly([[6, 1], [9, 3], [9, 14], [5, 14], [4, 4]], C2.cryo, 0.06); g.poly([[10, 5], [13, 7], [12, 14], [9, 14]], [120, 190, 240], 0.06); g.line(6, 3, 6, 12, [255, 255, 255]); });
 sprite('scutter', g => { g.line(2, 13, 10, 5, [90, 96, 110], 2); g.poly([[4, 1], [9, 1], [13, 3], [15, 7], [15, 12], [13, 10], [12, 6.5], [9, 4], [4, 3]], C2.sol, 0.12); g.line(6, 2, 13, 8, [255, 250, 210]); });
 sprite('patch', g => { g.box(2, 4, 13, 11, [200, 206, 216], 0.06); g.box(2, 4, 13, 4, [150, 156, 168]); g.box(2, 11, 13, 11, [150, 156, 168]); g.box(6, 6, 9, 9, [255, 122, 47]); [[3, 5], [12, 5], [3, 10], [12, 10]].forEach(([x, y]) => g.P(x, y, [110, 116, 128])); });
+sprite('reskey', g => { for (let a = 0; a < 40; a++) { const t = a / 40 * Math.PI * 2; g.P(8 + Math.cos(t) * 5.5, 8 + Math.sin(t) * 5.5, [255, 210, 122]); g.P(8 + Math.cos(t) * 4.6, 8 + Math.sin(t) * 4.6, [200, 150, 60]); } g.disc(8, 8, 2.2, [110, 200, 255], 0.1); g.P(7, 7, [255, 255, 255]); g.P(8, 2, [255, 250, 220]); g.P(8, 13, [120, 190, 240]); });
 sprite('warpcell', g => { g.box(5, 3, 10, 12, [170, 120, 255], 0.1); g.box(5, 1, 10, 2, STEELC); g.box(5, 13, 10, 14, STEELC); g.line(6, 3, 6, 12, [240, 220, 255]); g.disc(8, 8, 1.6, [255, 255, 255]); g.box(7, 0, 8, 0, STEELC); });
 sprite('cryocell', g => { g.box(5, 3, 10, 12, C2.cryo, 0.08); g.box(5, 1, 10, 2, STEELC); g.box(5, 13, 10, 14, STEELC); g.line(6, 3, 6, 12, [255, 255, 255]); g.box(8, 5, 9, 10, [120, 190, 240]); g.box(7, 0, 8, 0, STEELC); });
 sprite('hyperdrive', g => { g.disc(8, 8, 6.5, [92, 98, 112]); g.disc(8, 8, 5, [150, 110, 255], 0.1); for (let a = 0; a < Math.PI * 2; a += 0.2) g.P(8 + Math.cos(a) * 3.3, 8 + Math.sin(a) * 3.3, [220, 200, 255]); g.disc(8, 8, 1.5, [255, 255, 255]); });
@@ -2380,7 +2403,7 @@ if (saved) {
 }
 function save() {
   try {
-    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : WORLD_SYS, vs: [...visitedSys], cr: credits, disc: [...discovered], q: questState, slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
+    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : WORLD_SYS, vs: [...visitedSys], cr: credits, disc: [...discovered], q: questState, mq: typeof mq !== 'undefined' && mq ? mq : saved && saved.mq, slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
@@ -3533,7 +3556,7 @@ function setSystem(id) {
   if (!SYSDEF[id]) id = 'vesk';
   if (!SYS_G[id]) buildSystem(id);
   for (const k in SYS_G) SYS_G[k].visible = k === id;
-  PLANETS = SYS_PL[id]; SYS = id; visitedSys.add(id);
+  PLANETS = SYS_PL[id]; SYS = id; visitedSys.add(id); if (typeof mqGuide === 'function') setTimeout(mqGuide, 60);
   const d = SYSDEF[id]; spaceSun.color.setHex(d.light || 0xfff0dd); spaceSun.position.set(...d.sun).normalize();
 }
 // jumping: the galaxy map calls this once you pick a star in range
@@ -3629,6 +3652,7 @@ const PAINTS = [
   { id: 'explorer', name: 'Explorer', c: [0xe8ecf2, 0xcfd5de, 0xff7a2f, 0x343b47] }, { id: 'crimson', name: 'Crimson', c: [0xb8282e, 0xe8e0d8, 0xf2c14a, 0x2a2228] },
   { id: 'midnight', name: 'Midnight', c: [0x2e3440, 0x48505e, 0x3fe0c8, 0x14181e] }, { id: 'desert', name: 'Dune Runner', c: [0xd8bf8e, 0xb8946a, 0xd85a2a, 0x4a3a2c] },
   { id: 'arctic', name: 'Arctic', c: [0xf4f8ff, 0xa8c8e8, 0x3a8ae0, 0x2a3a50] }, { id: 'verdant', name: 'Verdant', c: [0x3e8a4e, 0xe6e2c8, 0xe8b830, 0x1e2c22] },
+  { id: 'wayfarer', name: 'Wayfarer', c: [0x1c2440, 0xd8b45a, 0x5ff0d0, 0x0c1020], lock: true },
 ];
 ship.hull = 100; ship.mods = {}; ship.paint = 'explorer';
 if (saved && saved.ship) { if (saved.ship.hull != null) ship.hull = saved.ship.hull; Object.assign(ship.mods, saved.ship.mods || {}); if (saved.ship.paint) ship.paint = saved.ship.paint; }
@@ -3636,7 +3660,7 @@ const modL = id => ship.mods[id] || 0;
 const maxHull = () => 100 + 50 * modL('hull');
 const launchCost = () => 25 - 6 * modL('fuel');
 function applyMods() {
-  JUMP_RANGE = 2100 + 700 * modL('warp');
+  JUMP_RANGE = mqWon() ? 99999 : 2100 + 700 * modL('warp');
   const P = PAINTS.find(p => p.id === ship.paint) || PAINTS[0], m = shipModel.userData.mats;
   if (m) { m.WHITE.color.setHex(P.c[0]); m.PALE.color.setHex(P.c[1]); m.ORANGE.color.setHex(P.c[2]); m.DARK.color.setHex(P.c[3]); }
 }
@@ -3657,6 +3681,7 @@ function dock(st) {
     docked = st; f.pos.copy(st.pos).addScaledVector(st.bay, st.r + 20);
     if (!done.has('dock:' + st.sys)) { done.add('dock:' + st.sys); addCredits(st.sys === 'vesk' ? 250 : 120, 'Docking bonus: first visit to ' + st.name); }
     running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('station'); renderStation(); SND.goal(); save();
+    const ms = mqStep(); if (ms && ms.where.dock === st.sys) setTimeout(() => { mqAdvance('You docked. The station master wants a word'); renderStation(); }, 500);
   });
 }
 function undock() {
@@ -3682,6 +3707,8 @@ function renderStation() {
   document.getElementById('stNote').textContent = E.note;
   document.getElementById('stBar').innerHTML = '<b>' + credits.toLocaleString() + ' cr</b><span>Hull ' + Math.round(ship.hull) + ' / ' + maxHull() + '%</span><span>Launch fuel ' + Math.round(ship.fuel) + '%</span>';
   document.querySelectorAll('#stTabs .tab').forEach(b => b.classList.toggle('on', b.dataset.t === stTab));
+  const pe = document.getElementById('stPeople'), sp = stationPerson(st.sys), ms = mqStep(); pe.innerHTML = '';
+  if (sp) { const b = document.createElement('button'); b.id = 'talkMaster'; b.className = ms && ms.where.talk === st.sys ? '' : 'ghost'; b.textContent = (ms && ms.where.talk === st.sys ? '★ ' : '') + 'Talk to ' + sp.name + ', the station master'; b.onclick = () => talkTo(stationPerson(st.sys)); pe.appendChild(b); }
   stBody.innerHTML = '';
   const h2 = t => { const e = document.createElement('h2'); e.textContent = t; stBody.appendChild(e); };
   if (stTab === 'trade') {
@@ -3708,6 +3735,7 @@ function renderStation() {
   } else if (stTab === 'paint') {
     h2('Paint shop · 250 cr per scheme');
     for (const P of PAINTS) {
+      if (P.lock && !mqWon()) continue;
       const row = stRow(null, P.name + (P.id === ship.paint ? ' · on your ship now' : ''), '', [[P.id === ship.paint ? 'Current' : 'Paint', P.id !== ship.paint && credits >= 250, () => { addCredits(-250); ship.paint = P.id; applyMods(); SND.craft(); toast('Your ship now wears the ' + P.name + ' scheme'); }, 'paint-' + P.id]]);
       row.querySelector('.sw').outerHTML = '<div class="sw swatch">' + P.c.map(c => '<i style="background:#' + c.toString(16).padStart(6, '0') + '"></i>').join('') + '</div>';
     }
@@ -3835,8 +3863,9 @@ function questProgressText(q) {
 const questPanel = document.getElementById('quests');
 function renderQuests() {
   const act = activeQuests();
-  questPanel.hidden = !act.length;
-  questPanel.innerHTML = '<h3>Side quests <span>' + act.length + '</span></h3>' + act.slice(0, 3).map(q => '<div class="q' + (questState[q.id].s === 'ready' ? ' ready' : '') + '"><b>' + q.title + '</b><i>' + questProgressText(q) + (q.world !== PLANET ? ' · ' + PLANET_CFG[q.world].name : '') + '</i></div>').join('');
+  const mh = typeof mainQuestHTML === 'function' ? mainQuestHTML() : '';
+  questPanel.hidden = !act.length && !mh;
+  questPanel.innerHTML = mh + (!act.length ? '' : '<h3>Side quests <span>' + act.length + '</span></h3>') + act.slice(0, mh ? 2 : 3).map(q => '<div class="q' + (questState[q.id].s === 'ready' ? ' ready' : '') + '"><b>' + q.title + '</b><i>' + questProgressText(q) + (q.world !== PLANET ? ' · ' + PLANET_CFG[q.world].name : '') + '</i></div>').join('');
   if (typeof renderMainQuest === 'function') renderMainQuest();
 }
 questPanel.onclick = () => { if (running || IS_TOUCH) openQuestLog(); };
@@ -3867,7 +3896,7 @@ let talking = null;
 const talkEl = { log: document.getElementById('talkLog'), name: document.getElementById('talkName'), text: document.getElementById('talkText'), opts: document.getElementById('talkOpts') };
 screens.talk = document.getElementById('talkScreen');
 function talkTo(n) { talking = n; running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('talk'); SND.chirp ? SND.chirp() : SND.craft(); talkNode('hello'); }
-function endTalk() { talking = null; resume(); }
+function endTalk() { const st = talking && talking.station; talking = null; if (st && docked) { show('station'); renderStation(); } else resume(); }
 const SPECIES_LABEL = { spacer: 'Human settler', vael: 'Vael', korrth: 'Korrth', drone: 'Archivist drone' };
 function npcLine(n, kind) {
   const R = seededRng(n.look + kind.length * 97), pick = a => a[Math.floor(R() * a.length)], c = PCFG, bio = BIOMES.map(b => b.name), sp = SPECIES.map(s => s.name), st = STATION_DEF[WORLD_SYS], other = (WORLD_LIST[WORLD_SYS] || []).filter(w => WORLD_SYS + '.' + w[0] !== PLANET).map(w => w[1]);
@@ -3894,6 +3923,16 @@ function npcLine(n, kind) {
 }
 function talkNode(node) {
   const n = talking; if (!n) return;
+  if (n.station) {   // a station master, from the station screen
+    const opts = [], add = (label, fn) => opts.push([label, fn]);
+    talkEl.log.textContent = SPECIES_LABEL[n.sp] + ' · Station master · ' + STATIONS[n.station].name;
+    talkEl.name.innerHTML = n.name.replace(/ (\S+)$/, ' <span>$1</span>');
+    talkEl.text.textContent = stationLine(n);
+    if (typeof mainQuestTalk === 'function') mainQuestTalk(n, add);
+    add('Goodbye', endTalk);
+    talkEl.opts.innerHTML = ''; opts.forEach(([label, fn], i) => { const b = document.createElement('button'); b.textContent = label; b.className = i === opts.length - 1 ? 'ghost' : ''; b.onclick = fn; talkEl.opts.appendChild(b); });
+    return;
+  }
   const info = settlementInfo(PLANET, n.si);
   talkEl.log.textContent = SPECIES_LABEL[n.sp] + ' · ' + n.role + ' · ' + info.name;
   talkEl.name.innerHTML = n.name.replace(/ (\S+)$/, ' <span>$1</span>');
@@ -3955,6 +3994,123 @@ document.getElementById('closeQlog').onclick = () => resume();
 document.getElementById('talkScreen').addEventListener('keydown', e => { if (e.code === 'Escape') endTalk(); });
 renderQuests();
 
+// ---------- Main quest: Echoes of the Wayfarers ----------
+// A signal pulls you to the Vesk Waystation. From there the trail runs across six star systems: ancient Waystones left by the people
+// who built the gates, an archivist who can read them, a key forged at the Nimbra Spire, and a last Waystone on the Moon above Earth.
+const STATION_PEOPLE = {
+  vesk: { name: 'Oru Venn', sp: 'vael', look: 7710 }, orrin: { name: 'Archivist Selwyn', sp: 'drone', look: 3391 }, tessaly: { name: 'Harbourmaster Dace', sp: 'spacer', look: 1203 },
+  kael: { name: 'Grum Ashborn', sp: 'korrth', look: 5521 }, cinder: { name: 'Forgemaster Hask', sp: 'korrth', look: 8812 }, nimbra: { name: 'Dr. Ilse Marrow', sp: 'spacer', look: 4410 }, sol: { name: 'Commander Ayo Reyes', sp: 'spacer', look: 6601 },
+};
+const GLYPH_WORLDS = ['orrin.lumen', 'tessaly.fenn', 'kael.k4', 'cinder.flint'];
+const VISIONS = {
+  'vesk.shard': ['The stone is warm. Light runs up its face like water, and a voice speaks inside your helmet, older than any star you know:', '"We lit the road so that you could walk it. Follow the Chorus, traveller. Find the others."', 'A glowing mark burns itself into your nav core: the Glyph of the Road.'],
+  'orrin.lumen': ['The Waystone wakes as you touch it. The voice again, calm and sad:', '"We came from a small blue world. We went out, and out, and in time we forgot the way back."', 'The Glyph of the Blue World joins the first.'],
+  'tessaly.fenn': ['Mist curls around the stone. The light flickers, then holds:', '"We built the gates so that no traveller would ever be lost the way we were."', 'The Glyph of the Gate settles into your nav core.'],
+  'kael.k4': ['Waves crash below the Waystone. Half-buried in the sand nearby lies an old hull plate stamped MERIDIAN. The voice:', '"Some of us went home. Some of us stayed behind to keep the road lit for whoever came next."', 'The Glyph of the Keepers. The old beacon on this world finally falls silent.'],
+  'cinder.flint': ['The crystal hums so loudly your visor rattles. Under twin suns, the voice is almost a whisper:', '"When the last of us sleeps, the Chorus will call the next traveller. Perhaps it calls you."', 'The Glyph of the Chorus. Five glyphs now. They want to be read together.'],
+  'sol.moon': ['You set the Resonance Key into the stone. Earth hangs above the horizon, blue and white. Every Waystone in the galaxy answers at once:', '"You walked the road all the way home. We were you, long ago: people of the blue world who went out among the stars and never came back. The road is yours now. Keep it lit."', 'Light races out from the Moon along every gate in the galaxy. Somewhere far behind you, the Chorus falls quiet at last.'],
+};
+const MQ = [
+  { id: 'signal', title: 'A voice in the static', goal: 'Dock at the Vesk Waystation', where: { dock: 'vesk' } },
+  { id: 'oru', title: 'The station master', goal: 'Talk to Oru Venn at the Vesk Waystation', where: { talk: 'vesk' } },
+  { id: 'stone1', title: 'The first Waystone', goal: 'Land on Cobalt Reach in Vesk and touch the Waystone', where: { stone: 'vesk.shard' } },
+  { id: 'selwyn', title: 'The archivist', goal: 'Take the glyph to Archivist Selwyn at the Lantern Exchange in Orrin\'s Lantern (gates need a Hyperdrive Core)', where: { talk: 'orrin' } },
+  { id: 'glyphs', title: 'The scattered glyphs', goal: 'Touch the Waystones on Lumen (Orrin\'s Lantern), Fennmoor (Tessaly Drift), Kael-4 (Kael-4) and Flint (The Cinder Pair)', where: { stones: GLYPH_WORLDS } },
+  { id: 'decode', title: 'The Chorus decoded', goal: 'Bring all five glyphs back to Archivist Selwyn at the Lantern Exchange', where: { talk: 'orrin' } },
+  { id: 'marrow', title: 'The Nimbra Spire', goal: 'Find Dr. Ilse Marrow at the Nimbra Spire', where: { talk: 'nimbra' } },
+  { id: 'key', title: 'Forging the key', goal: 'Bring Dr. Marrow 4 Solarite Ore, 4 Cryolite and 2 Lumite Circuits', where: { talk: 'nimbra' } },
+  { id: 'moon', title: 'The last Waystone', goal: 'Travel to Sol, land on the Moon and use the Resonance Key at the Waystone', where: { stone: 'sol.moon' } },
+  { id: 'oru2', title: 'Keep it lit', goal: 'Return to Oru Venn at the Vesk Waystation and tell him what you found', where: { talk: 'vesk' } },
+];
+var mq = Object.assign({ step: -1, g: [] }, saved && saved.mq ? saved.mq : {});
+function mqStep() { return mq && mq.step >= 0 && mq.step < MQ.length ? MQ[mq.step] : null; }
+function mqDone() { return !!mq && mq.step >= MQ.length; }
+function mqWon() { return !!mq && mq.step >= MQ.length - 1; }   // the Moon is done: rewards unlock
+function mqAdvance(msg) {
+  mq.step++; SND.goal();
+  const s = mqStep();
+  if (msg) toast(msg);
+  if (s) setTimeout(() => toast('Main quest: ' + s.title + '. ' + s.goal), msg ? 2600 : 0);
+  mqGuide(); renderQuests(); save();
+}
+// point the waypoints at whatever the current step needs
+function mqGuide() {
+  const s = mqStep(); if (!s) return; const w = s.where;
+  const worlds = w.stone ? [w.stone] : w.stones ? w.stones.filter(k => !mq.g.includes(k)) : [];
+  const here = worlds.find(k => k === PLANET), st = STRUCTS.find(x => x.type === 'waystone');
+  if (here && st && !flight.on) { surfWp = { x: st.x + 0.5, z: st.z + 0.5, label: 'Waystone' }; return; }
+  const sysNeed = w.dock || w.talk || (worlds.length && PLANET_CFG[worlds.find(k => PLANET_CFG[k].sys === SYS) || worlds[0]].sys);
+  if (sysNeed === SYS) {
+    if (w.dock || w.talk) waypoint = { sys: SYS, name: STATIONS[SYS] ? STATIONS[SYS].name : '' };
+    else { const k = worlds.find(k => PLANET_CFG[k].sys === SYS); if (k) waypoint = { sys: SYS, name: PLANET_CFG[k].name.replace(/^the /, 'The ') }; }
+  } else if (sysNeed && SYSDEF[sysNeed] && destSys !== sysNeed && typeof setDestination === 'function' && ship.hyper) { try { destSys = sysNeed; applyRoute(); } catch (e) {} }
+}
+function mainQuestHTML() {
+  const s = mqStep(); if (!s) return mqDone() ? '' : '';
+  const extra = s.id === 'glyphs' ? ' (' + mq.g.length + ' of 4)' : s.id === 'key' ? ' (' + Math.min(4, count('solarite')) + '/4 · ' + Math.min(4, count('cryolite')) + '/4 · ' + Math.min(2, count('circuit')) + '/2)' : '';
+  return '<div class="q main"><b>★ ' + s.title + '</b><i>' + s.goal + extra + '</i></div>';
+}
+function mainQuestLog() {
+  const s = mqStep();
+  let h = '<h2>Main quest · Echoes of the Wayfarers</h2>';
+  if (mq.step < 0) return h + '<p>Launch your starship to begin.</p>';
+  h += MQ.slice(0, Math.min(mq.step + 1, MQ.length)).map((m, i) => '<div class="part' + (i < mq.step ? ' full' : '') + '"><div class="info"><div class="name">' + (i + 1) + '. ' + m.title + '</div><div class="prog">' + (i < mq.step ? 'Done' : m.goal + (m.id === 'glyphs' ? ' · ' + mq.g.length + ' of 4 found' : '')) + '</div></div></div>').join('');
+  if (mqDone()) h += '<p>You walked the Wayfarers\' road all the way home. Your hyperdrive can now reach any star, and the Wayfarer paint scheme is yours at any station.</p>';
+  return h;
+}
+// station masters: talk to them from the station screen
+function stationPerson(sys) { const p = STATION_PEOPLE[sys]; return p && Object.assign({ station: sys, role: 'Station master', s: null, si: -1, ni: -1, t: 0, arms: [] }, p); }
+function stationLine(n) {
+  const st = STATIONS[n.station], E = ECON[st.eco];
+  return ({ vael: 'Peace, traveller. ', korrth: 'Hrm. ', drone: 'Greetings, pilot. ', spacer: '' }[n.sp]) + 'Welcome to ' + st.name + '. ' + E.note + ' ' + pick3(n, ['If you want honest work, the settlements on the worlds here always need a pilot.', 'Keep your hull patched. The gates are rough on a damaged ship.', 'Upgrades are worth every credit. A faster pulse drive changes everything.']);
+}
+const pick3 = (n, a) => a[(n.look >>> 2) % a.length];
+function mainQuestTalk(n, add) {
+  const s = mqStep(); if (!s) { if (mqDone() && n.station === 'vesk') add('Tell me again about the Wayfarers', () => vision('Oru Venn', 'Vael · Station master', ['"You lit the whole road, pilot. Every gate in the galaxy hums now. Fly safe, and come back and tell me your stories."'])); return; }
+  if (n.station && s.where.talk === n.station) {
+    if (s.id === 'oru') add('You were calling for help?', () => vision('Oru Venn', 'Vael · Station master', ['"You heard it! Ten years I\'ve broadcast that call, hoping someone with a working ship would answer. Sit, sit."', '"There are stones out there, older than any people we know. Waystones, we call them. They sing: a signal we call the Chorus. Nobody knows who left them, or why."', '"One stands on Cobalt Reach, here in Vesk. Nothing I own can land on that crystal. Your ship can. Go and touch it, and tell me what it says."'], () => { addCredits(300, 'Oru pays your docking fees.'); mqAdvance(); }));
+    if (s.id === 'selwyn') add('Oru Venn sent me. I have a glyph', () => vision('Archivist Selwyn', 'Archivist drone · Station master', ['"Query: a Waystone glyph? Oh. Oh my. Logging. Logging everything."', '"This is a fragment of a map, pilot. A map of the gate network as its builders saw it. Four more Waystones are on record: on Lumen in this system, Fennmoor in Tessaly Drift, Kael-4 and Flint in the Cinder Pair."', '"Bring me their glyphs and I will read them together. I have waited three hundred years to do this."'], () => mqAdvance()));
+    if (s.id === 'decode' && mq.g.length >= 4) add('I have all five glyphs', () => vision('Archivist Selwyn', 'Archivist drone · Station master', ['"Assembling... The glyphs are not a map. They are coordinates. And a lock."', '"They point to the Sol system, to a small grey moon beside a blue world. And they say the last Waystone will only answer to a Resonance Key."', '"Nobody alive knows how to make one, but the scientists at the Nimbra Spire study Waystone crystal. Go to Dr. Ilse Marrow."'], () => { addCredits(500, 'Selwyn transfers a research grant.'); mqAdvance(); }));
+    if (s.id === 'marrow') add('Selwyn says you can build a Resonance Key', () => vision('Dr. Ilse Marrow', 'Human settler · Station master', ['"A Resonance Key? Selwyn always did think big."', '"In theory, Solarite and Cryolite resonate at the Waystone frequency when they share a lattice. I\'d need 4 Solarite Ore and 4 Cryolite, and 2 Lumite Circuits to tune it."', '"Bring me those and I\'ll build your key."'], () => mqAdvance()));
+    if (s.id === 'key') add(count('solarite') >= 4 && count('cryolite') >= 4 && count('circuit') >= 2 ? 'Here are the materials' : 'What did you need again?', () => {
+      if (count('solarite') >= 4 && count('cryolite') >= 4 && count('circuit') >= 2) { removeItem('solarite', 4); removeItem('cryolite', 4); removeItem('circuit', 2); addItem('reskey', 1); vision('Dr. Ilse Marrow', 'Human settler · Station master', ['She works through the night. In the morning she hands you a ring of gold and blue crystal that hums against your glove.', '"The Resonance Key. Take it to Sol. Fly through the gates via Nimbra, land on the Moon and find the stone."'], () => mqAdvance());
+      } else vision('Dr. Ilse Marrow', 'Human settler · Station master', ['"4 Solarite Ore, 4 Cryolite and 2 Lumite Circuits. Solarite glints gold in desert rock, Cryolite glows blue in the ice. Circuits come from an Assembler."']); });
+    if (s.id === 'oru2') add('I found the end of the road', () => vision('Oru Venn', 'Vael · Station master', ['You tell him everything: the voices, the Moon, the blue world.', '"So the Wayfarers were your people. And you came home to them without even knowing it."', '"Every gate is singing tonight, pilot. I can hear it from here. Take this. You\'ve earned far more."'], () => { addCredits(2000, 'Oru\'s reward.'); mqAdvance(); toast('Main quest complete: Echoes of the Wayfarers'); applyMods(); }));
+  }
+  if (!n.station && s.where.stones && R_ofs(n) < 0.5) add('Have you heard of the Waystones?', () => vision(n.name, SPECIES_LABEL[n.sp] + ' · ' + n.role, ['"The singing stones? ' + (STRUCTS.some(x => x.type === 'waystone') ? 'There\'s one on this very world. Your compass should pick it up once you\'re close.' : 'Not on this world. Try the archivist at the Lantern Exchange.') + '"']));
+}
+const R_ofs = n => ((n.look >>> 5) % 100) / 100;
+function vision(who, label, lines, then) {
+  talking = talking || { name: who, sp: 'spacer', look: 1, station: null, arms: [] }; running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('talk');
+  let i = 0; const step = () => {
+    talkEl.log.textContent = label; talkEl.name.innerHTML = who.replace(/ (\S+)$/, ' <span>$1</span>'); talkEl.text.textContent = lines[i];
+    talkEl.opts.innerHTML = ''; const b = document.createElement('button'); b.textContent = i < lines.length - 1 ? 'Continue' : 'Done';
+    b.onclick = () => { if (++i < lines.length) step(); else { if (then) then(); if (!screens.mqEnd.hidden) { talking = null; return; } if (talking && (talking.s || talking.station)) talkNode('hello'); else endTalk(); } }; talkEl.opts.appendChild(b);
+  }; step();
+}
+// the Waystones: touch the one on this world when the quest needs it
+let stoneT = 0, stoneHint = false;
+function updateMainQuest(dt) {
+  if ((stoneT -= dt) > 0) return; stoneT = 0.6;
+  if (mq.step < 0 && ship.launched && !flight.warp) { mq.step = 0; toast('Your nav core picks up a faint looping voice: "...anyone with a ship... Vesk Waystation... please dock..."'); setTimeout(() => toast('Main quest: A voice in the static. Dock at the Vesk Waystation'), 4500); mqGuide(); renderQuests(); save(); return; }
+  const st = STRUCTS.find(x => x.type === 'waystone'); if (!st || flight.on) return;
+  if (Math.hypot(player.pos.x - st.x - 0.5, player.pos.z - st.z - 0.5) > 6) return;
+  const s = mqStep();
+  if (s && s.where.stone === PLANET && (PLANET !== 'sol.moon' || count('reskey') > 0)) {
+    if (PLANET === 'sol.moon') removeItem('reskey', 1);
+    vision('The Chorus', 'Waystone · ' + PCFG.name, VISIONS[PLANET], () => { if (PLANET === 'sol.moon') { addCredits(1500, 'The road is lit.'); mqAdvance(); applyMods(); showMqEnd(); } else { addCredits(250, 'Glyph recorded: 1 of 5.'); mqAdvance(); } });
+  } else if (s && s.where.stones && s.where.stones.includes(PLANET) && !mq.g.includes(PLANET)) {
+    vision('The Chorus', 'Waystone · ' + PCFG.name, VISIONS[PLANET], () => { mq.g.push(PLANET); addCredits(250, 'Glyph recorded: ' + (mq.g.length + 1) + ' of 5.'); if (mq.g.length >= 4) mqAdvance('All five glyphs found. Take them to Archivist Selwyn'); else { mqGuide(); renderQuests(); save(); } });
+  } else if (!stoneHint) { stoneHint = true; toast(PLANET === 'sol.moon' && s && s.id === 'moon' ? 'The Waystone is silent. You need the Resonance Key' : 'The Waystone hums softly, but nothing happens. Perhaps someone knows more'); }
+}
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+function showMqEnd() {
+  document.getElementById('mqEndStats').textContent = 'You crossed ' + plural(visitedSys.size, 'star system') + ', landed on ' + plural([...done].filter(k => PLANET_CFG[k]).length, 'world') + ' and finished ' + plural(Object.values(questState).filter(q => q.s === 'done').length, 'side quest') + '.';
+  running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('mqEnd');
+}
+screens.mqEnd = document.getElementById('mqEndScreen');
+document.getElementById('mqEndBtn').onclick = () => resume();
+setTimeout(() => { mqGuide(); renderQuests(); }, 0);
 // first sight of a new species earns a small bounty from the galactic survey
 let discT = 0;
 function checkDiscoveries(dt) {
@@ -5062,6 +5218,7 @@ function mapMarkers() {
   const out = [];
   for (const s of STRUCTS) {
     if (s.type === 'settle') out.push({ key: 'settle' + s.si, label: settlementInfo(PLANET, s.si).name, short: 'S', color: '#7dffcf', x: s.x + 0.5, z: s.z + 0.5 });
+    else if (s.type === 'waystone') out.push({ key: 'waystone', label: 'Waystone', short: 'Y', color: '#ffd27a', x: s.x + 0.5, z: s.z + 0.5 });
     else if (HERE_Q.some(q => q.type === 'site' && questState[q.id] && questState[q.id].s === 'active')) out.push({ key: 'site', label: 'Quest site', short: '!', color: '#ff6a6a', x: s.x + 0.5, z: s.z + 0.5 });
   }
   if (player.spawn) out.push({ key: 'base', label: 'Base', short: 'B', color: '#ff9b3d', x: player.spawn.x, z: player.spawn.z });
@@ -5449,7 +5606,7 @@ function drawMap() {
     const here = curSys(), [hx, hy] = S(GX.x + here.dx, GX.z + here.dz), sol = SYSTEMS[SYSTEMS.length - 1], [ox, oy] = S(GX.x + sol.dx, GX.z + sol.dz);
     g.setLineDash([6, 6]); g.strokeStyle = 'rgba(255,155,61,0.7)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(hx, hy); g.lineTo(ox, oy); g.stroke(); g.setLineDash([]);
     const ly = Math.round(sysDist(here, sol)).toLocaleString();
-    if (ship.hyper) { g.strokeStyle = 'rgba(95,240,208,0.35)'; g.lineWidth = 1; g.setLineDash([3, 5]); g.beginPath(); g.arc(hx, hy, JUMP_RANGE * v.k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+    if (ship.hyper && JUMP_RANGE < 50000) { g.strokeStyle = 'rgba(95,240,208,0.35)'; g.lineWidth = 1; g.setLineDash([3, 5]); g.beginPath(); g.arc(hx, hy, JUMP_RANGE * v.k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
     const pulse = 0.5 + 0.5 * Math.sin(MAP.t / 300);
     // jump gate network: faint lines between linked stars, your planned route in bold orange
     const SP = id => { const s = sysOf(id); return S(GX.x + s.dx, GX.z + s.dz); };
@@ -5547,7 +5704,7 @@ function frame(now) {
   stateEl.textContent = flight.on ? flightHUD() : player.flying ? 'Flying' : player.riding ? player.riding.name + ' · Fuel ' + (CREATIVE ? '∞' : Math.round(player.riding.fuel) + '%') : player.pos.y + 0.7 < WATER_SURF ? 'Swimming' : player.food <= 0 ? 'Starving' : player.grounded ? 'On foot' : 'Airborne';
   if (nameTimer > 0) { nameTimer -= dt; if (nameTimer <= 0) itemNameEl.style.opacity = 0; }
   beacon.material.opacity = 0.2 + Math.sin(now / 500) * 0.08;
-  updatePolish(dt); SND.update(dt); updateCompass(); if (running) { checkDiscoveries(dt); updateQuests(dt); updateNPCs(dt); }
+  updatePolish(dt); SND.update(dt); updateCompass(); if (running) { checkDiscoveries(dt); updateQuests(dt); updateNPCs(dt); updateMainQuest(dt); }
   { const vp = flight.on ? flight.pos : player.pos, inSp = flight.on && flight.space; MOTES.update(dt, inSp ? '' : biomeAt(vp.x, vp.z).name, daylight, inSp ? 0 : 1 - Math.pow(0.8, 15 - lightAt(0, Math.floor(vp.x), Math.max(0, Math.min(H - 1, Math.floor(vp.y + 1))), Math.floor(vp.z), 15)), weather.state === 'storm', inSp); }
   if ((biomeT -= dt) <= 0) {   // which biome you are in, with a note when you cross into a new one
     biomeT = 0.5; const inSpace = flight.on && flight.space, vp = flight.on ? flight.pos : player.pos, bio = biomeAt(vp.x, vp.z);
@@ -5570,7 +5727,7 @@ renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 let castT = 0; const _sunW = new THREE.Vector3();
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer' || c.kind === 'flyer').forEach(c => { const p = landSpot(12, 45, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 2 + rand() * 4; });
-window.__game = { worldQuests, addItemX: (i, n) => addItem(i, n), npcs: () => npcs, talkTo, STRUCTS, questState, HERE_Q, openQuestLog, station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
+window.__game = { mq: () => mq, mqAdvance, MQ, worldQuests, addItemX: (i, n) => addItem(i, n), npcs: () => npcs, talkTo, STRUCTS, questState, HERE_Q, openQuestLog, station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
