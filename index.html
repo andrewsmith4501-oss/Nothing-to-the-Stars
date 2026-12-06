@@ -238,7 +238,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
       <b>Map</b><span>Maps of this world, the star system and the galaxy</span>
     </div>
     <div class="modes"><span>Mode</span><button id="modeSurv" class="ghost">Survival</button><button id="modeCre" class="ghost">Creative</button><em id="modeNote"></em></div>
-    <div class="btnrow"><button id="playBtn">Wake up</button><button id="gfxBtn" class="ghost">Graphics: Fancy</button><button id="newBtn" class="ghost" hidden>Start a new game</button></div>
+    <div class="btnrow"><button id="playBtn">Wake up</button><button id="fsBtn" class="ghost">Fullscreen</button><button id="gfxBtn" class="ghost">Graphics: Fancy</button><button id="newBtn" class="ghost" hidden>Start a new game</button></div>
     <div class="vol"><label for="musicVol">Music</label><input type="range" id="musicVol" min="0" max="100"><label for="sfxVol">Sounds</label><input type="range" id="sfxVol" min="0" max="100"></div>
     <div class="note" id="saveNote">Needs a keyboard and mouse. Press Esc any time to pause. Progress saves in this browser.</div>
   </div>
@@ -3835,6 +3835,7 @@ window.addEventListener('keydown', e => {
   keys.add(e.code);
   if (/^Digit[1-9]$/.test(e.code)) selectSlot(+e.code.slice(5) - 1);
   if (e.code === 'KeyF') eat();
+  if (e.code === 'F11' && document.fullscreenEnabled) { e.preventDefault(); toggleFullscreen(); return; }
   if (e.code === 'KeyZ' && flight.on && flight.space) { toggleAutopilot(!flight.auto); return; }
   if (e.code === 'KeyT') { if (flight.on && flight.space) targetAhead(); else targetMarker(); }
   if (e.code === 'KeyV') { cam.first = !cam.first; toast(cam.first ? 'First person' : 'Third person'); }
@@ -4244,6 +4245,15 @@ if (IS_TOUCH) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && running && IS_TOUCH) { running = false; mouseDown = false; keys.clear(); save(); show('start'); } });
 // graphics quality toggle on the start screen
+// fullscreen: the button on the start screen, or F11 (the game keeps your mouse captured in fullscreen too)
+function toggleFullscreen() {
+  const el = document.documentElement;
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  else (el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : Promise.reject()).catch(() => toast('Fullscreen is blocked here. Press F11 in your browser, or open the installed app'));
+}
+const fsBtn = document.getElementById('fsBtn');
+fsBtn.onclick = toggleFullscreen;
+document.addEventListener('fullscreenchange', () => { fsBtn.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen'; resize(); });
 const gfxBtn = document.getElementById('gfxBtn');
 function applyGfx() { gfxBtn.textContent = 'Graphics: ' + { fast: 'Fast', fancy: 'Fancy', ultra: 'Ultra' }[gfx]; applyPixelRatio(); resize(); }
 gfxBtn.onclick = () => { gfx = { fast: 'fancy', fancy: 'ultra', ultra: 'fast' }[gfx]; try { localStorage.setItem('fnts-gfx2', gfx); } catch (e) {} applyGfx(); };
