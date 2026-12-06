@@ -374,12 +374,15 @@ const W = 288, D = 288, H = 48, CH = 16, WATER = 7, WATER_SURF = WATER + 0.8;
 const AIR = 0, MOSS = 1, SOIL = 2, BASALT = 3, DUNE = 4, STALK = 5, CAP = 6, PLANKS = 7, LUMITE = 8, CRYSTAL = 9, HULL = 10, PANEL = 11, LAMP = 12, BENCH = 13, FIRE = 14, BED = 15;
 const FERRO = 16, FURNACE = 17, SOLAR = 18, GEN = 19, DRILL = 20, ASSEMBLER = 21, PAD = 22;
 const ASHSAND = 34, REDROCK = 35, SOLARITE = 36, SNOW = 37, ICE = 38, CRYOLITE = 39;
-const AMBERGRASS = 40, MYCEL = 41, SALT = 42, OBSIDIAN = 43, MAGMA = 44, FROSTLEAF = 45, GOLDLEAF = 46, RUBY = 47;   // biome blocks (Ruby: glowing red crystal)
+const AMBERGRASS = 40, MYCEL = 41, SALT = 42, OBSIDIAN = 43, MAGMA = 44, FROSTLEAF = 45, GOLDLEAF = 46, RUBY = 47;
+const BED_FT = 48;   // the foot half of a bed   // biome blocks (Ruby: glowing red crystal)
 const GLASS = 23, BRICK = 24, PLATE = 25, PAINT_W = 26, PAINT_O = 27, PAINT_T = 28, PAINT_K = 29, STRIP = 30, LADDER = 31, DOOR = 32, DOOR_OPEN = 33;
 // SEE: light and sight pass through (air, glass, ladders, open doors). PASS: you can walk through it (air, ladders, open doors)
 const SEE = new Uint8Array(256), PASS = new Uint8Array(256);
-[AIR, GLASS, LADDER, DOOR_OPEN].forEach(b => (SEE[b] = 1)); [AIR, LADDER, DOOR_OPEN].forEach(b => (PASS[b] = 1));
+[AIR, GLASS, LADDER, DOOR_OPEN, BED, BED_FT].forEach(b => (SEE[b] = 1)); [AIR, LADDER, DOOR_OPEN].forEach(b => (PASS[b] = 1));
 const isDoor = b => b === DOOR || b === DOOR_OPEN;
+const TOPH = new Float32Array(256).fill(1); TOPH[BED] = TOPH[BED_FT] = 0.5625;   // beds are half a block high to stand on
+const isBed = b => b === BED || b === BED_FT;
 const LIGHTS = new Set([LAMP, FIRE, FURNACE, GEN, STRIP]);   // blocks that light up the area and keep Duskmites away
 const MACHINES = new Set([FURNACE, SOLAR, GEN, DRILL, ASSEMBLER, PAD]);
 const POWER_RANGE = 7;
@@ -921,7 +924,7 @@ function buildStruct(s, put) {
     put(cx + dx0, y + 1, cz + dz0, DOOR); put(cx + dx0, y + 2, cz + dz0, DOOR); put(cx + dx0 + Math.sign(dx0), y + 3, cz + dz0 + Math.sign(dz0), STRIP);
     put(cx, y + 3, cz, LAMP);
     if (hi === 0) { put(cx - 2, y + 1, cz - 2, BENCH); put(cx + 2, y + 1, cz - 2, FURNACE); }
-    if (hi === 1) { put(cx - 2, y + 1, cz + 2, BED); put(cx + 2, y + 1, cz + 2, PLANKS); }
+    if (hi === 1) { put(cx - 2, y + 1, cz + 2, BED); put(cx - 1, y + 1, cz + 2, BED_FT); put(cx + 2, y + 1, cz + 2, PLANKS); }
     if (hi === 2) { for (const [a, b] of [[-2, -2], [-2, -1], [-1, -2], [2, 2]]) put(cx + a, y + 1, cz + b, PLANKS); put(cx - 2, y + 2, cz - 2, PLANKS); }
     if (hi === 3) { for (let k = 1; k <= 5; k++) put(cx, y + top + k, cz, PLATE); put(cx, y + top + 6, cz, LAMP); put(cx + 1, y + top + 4, cz, PLATE); put(cx - 1, y + top + 4, cz, PLATE); }
   });
@@ -983,7 +986,7 @@ function buildPOI(p, put) {
   } else {   // an abandoned camp: a small shelter, a cold campfire, a bedroll and crates
     clear(6, 6); floor(5, (dx, dz) => Math.abs(dx) <= 2 && Math.abs(dz) <= 2 ? PLANKS : 0);
     for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const edge = Math.abs(dx) === 2 || Math.abs(dz) === 2; if (edge) for (let k = 1; k <= 2; k++) { if (dx === 2 && dz === 0) continue; put(X + dx, y + k, Z + dz, k === 2 && R() < 0.3 ? AIR : PLANKS); } put(X + dx, y + 3, Z + dz, R() < 0.85 ? CAP : AIR); }
-    put(X - 1, y + 1, Z - 1, BED); put(X + 4, y + 1, Z + 1, FIRE); put(X + 4, y + 1, Z - 2, PLANKS); put(X + 4, y + 2, Z - 2, PLANKS); put(X + 5, y + 1, Z - 2, PLANKS); put(X - 1, y + 2, Z + 1, LAMP);
+    put(X - 1, y + 1, Z - 1, BED); put(X, y + 1, Z - 1, BED_FT); put(X + 4, y + 1, Z + 1, FIRE); put(X + 4, y + 1, Z - 2, PLANKS); put(X + 4, y + 2, Z - 2, PLANKS); put(X + 5, y + 1, Z - 2, PLANKS); put(X - 1, y + 2, Z + 1, LAMP);
   }
 }
 // every point of interest whose cell touches a box
@@ -1412,8 +1415,8 @@ makeTile('bench_side', t => { fill(t, [162, 152, 132], 0.08); rectF(t, 0, 0, 15,
 makeTile('metal_bottom', t => { fill(t, [92, 94, 104], 0.08); frameR(t, 0, 0, 15, 15, [70, 72, 80]); });
 makeTile('fire_top', t => { fill(t, [52, 42, 38], 0.2); rectF(t, 1, 6, 14, 9, [112, 74, 46], 0.15); rectF(t, 6, 1, 9, 14, [98, 64, 40], 0.15); clumps(t, [255, 120, 30], 6, 1, true); for (let y = 5; y < 11; y++) for (let x = 5; x < 11; x++) if (Math.hypot(x - 7.5, y - 7.5) < 2.6) t.P(x, y, shade([255, 214, 90], 0.9 + t.r() * 0.2), true); });
 makeTile('fire_side', t => { fill(t, [34, 28, 32], 0.15); for (let x = 0; x < 16; x++) { const h = 3 + Math.floor(t.r() * 7); for (let k = 0; k < h; k++) { const y = 11 - k, f = k / h; t.P(x, y, f < 0.35 ? [255, 222, 100] : f < 0.7 ? [255, 140, 40] : [214, 64, 30], true); } } for (let y = 12; y < 16; y++) for (let x = 0; x < 16; x++) t.P(x, y, shade((x >> 2) % 2 ? [86, 88, 100] : [70, 72, 84], 0.9 + t.r() * 0.2 - (y === 12 ? 0.15 : 0))); });
-makeTile('bed_top', t => { fill(t, [72, 132, 234], 0.08); for (let x = 0; x < 16; x++) t.P(x, 9, [100, 160, 250]); rectF(t, 1, 0, 14, 4, [234, 238, 246], 0.05); frameR(t, 1, 0, 14, 4, [190, 196, 210]); for (let x = 1; x < 15; x += 2) t.P(x, 13, [52, 100, 190]); });
-makeTile('bed_side', t => { fill(t, [182, 186, 198], 0.06); rectF(t, 0, 3, 15, 9, [72, 132, 234], 0.08); rectF(t, 0, 0, 2, 15, [140, 144, 156]); rectF(t, 13, 0, 15, 15, [140, 144, 156]); });
+makeTile('bed_top', t => { fill(t, [62, 118, 222], 0.07); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { if ((x + y) % 8 === 0 || (x - y + 16) % 8 === 0) t.P(x, y, [44, 92, 190]); if ((x === 4 || x === 12) && (y === 4 || y === 12)) t.P(x, y, [236, 196, 70]); } });
+makeTile('bed_side', t => { fill(t, [62, 118, 222], 0.07); for (let x = 0; x < 16; x++) { t.P(x, 15, [100, 156, 246]); t.P(x, 14, [100, 156, 246]); if (x % 4 === 1) t.P(x, 8, [44, 92, 190]); } for (let x = 0; x < 16; x++) t.P(x, 0, [44, 92, 190]); });
 makeTile('furnace_side', t => { bricks(t, [124, 114, 112], [78, 74, 76]); rectF(t, 4, 8, 11, 14, [40, 34, 34]); for (let y = 9; y < 14; y++) for (let x = 5; x < 11; x++) t.P(x, y, y > 11 ? [255, 160, 50] : [255, 104, 30], true); frameR(t, 4, 8, 11, 14, [60, 56, 58]); });
 makeTile('furnace_top', t => { bricks(t, [100, 92, 92], [64, 60, 62]); rectF(t, 5, 5, 10, 10, [36, 32, 34]); rectF(t, 7, 7, 8, 8, [255, 130, 40], 0, true); });
 makeTile('solar_top', t => { fill(t, [172, 178, 192], 0.05); for (let cy = 0; cy < 3; cy++) for (let cx = 0; cx < 3; cx++) { rectF(t, 1 + cx * 5, 1 + cy * 5, 4 + cx * 5, 4 + cy * 5, [30, 60, 150], 0.12); t.P(1 + cx * 5, 1 + cy * 5, [120, 160, 236]); } });
@@ -1463,7 +1466,7 @@ const BLOCK_TEX = {
   [DOOR]: ['metal_bottom', 'door', 'metal_bottom'], [DOOR_OPEN]: 'door_open',
   [MOSS]: ['moss_top', 'moss_side', 'soil'], [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: ['stalk_top', 'stalk_side', 'stalk_top'],
   [CAP]: ['cap_top', 'cap_side', 'cap_under'], [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [RUBY]: 'ruby', [HULL]: 'hull', [PANEL]: 'panel', [LAMP]: 'lamp',
-  [BENCH]: ['bench_top', 'bench_side', 'metal_bottom'], [FIRE]: ['fire_top', 'fire_side', 'basalt'], [BED]: ['bed_top', 'bed_side', 'metal_bottom'], [FERRO]: 'ferro',
+  [BENCH]: ['bench_top', 'bench_side', 'metal_bottom'], [FIRE]: ['fire_top', 'fire_side', 'basalt'], [BED]: ['bed_top', 'bed_side', 'metal_bottom'], [BED_FT]: ['bed_top', 'bed_side', 'metal_bottom'], [FERRO]: 'ferro',
   [FURNACE]: ['furnace_top', 'furnace_side', 'furnace_top'], [SOLAR]: ['solar_top', 'machine_side', 'metal_bottom'], [GEN]: ['gen_top', 'gen_side', 'metal_bottom'],
   [DRILL]: ['drill_top', 'drill_side', 'metal_bottom'], [ASSEMBLER]: ['asm_top', 'asm_side', 'metal_bottom'], [PAD]: ['pad_top', 'pad_side', 'metal_bottom'],
 };
@@ -1788,12 +1791,54 @@ const dirty = new Set();
 var grassDirty = false;
 function markChunk(x, z) { grassDirty = true; for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const cx = Math.floor((x + dx) / CH), cz = Math.floor((z + dz) / CH); dirty.add(cx + ',' + cz); } }
 markLight = markChunk;
+// ---- beds: two blocks long and half a block high, with legs, a headboard, a pillow and a quilt, like a real bed
+// the head (BED) and the foot (BED_FT) find each other; a lone old-style Bedroll still draws as a short bed
+function bedDir(x, y, z, b) {
+  const want = b === BED ? BED_FT : BED;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (getB(x + dx, y, z + dz) === want) return b === BED ? [dx, dz] : [-dx, -dz];
+  return null;   // head to foot
+}
+function bedBoxes(b, lone) {
+  const WOOD = TILES.planks, SHEET = TILES.paint_w, QUILT = TILES.bed_top, QSIDE = TILES.bed_side;
+  const box = (u0, u1, w0, w1, y0, y1, top, side) => ({ u0, u1, w0, w1, y0, y1, top, side });
+  const legs = u => [box(u, u + 0.16, 0.02, 0.18, 0, 0.2, WOOD, WOOD), box(u, u + 0.16, 0.82, 0.98, 0, 0.2, WOOD, WOOD)];
+  if (b === BED) return [...legs(0.02), ...(lone ? legs(0.82) : []),
+    box(0, 0.12, 0, 1, 0.2, 0.95, WOOD, WOOD),                       // headboard
+    box(0.12, 1, 0.05, 0.95, 0.2, 0.5, SHEET, SHEET),                 // mattress
+    box(0.18, 0.5, 0.14, 0.86, 0.5, 0.67, SHEET, SHEET),              // pillow
+    box(lone ? 0.55 : 0.62, 1, 0.02, 0.98, 0.21, 0.56, QUILT, QSIDE)]; // the quilt, turned down below the pillow
+  return [...legs(0.82), box(0, 0.9, 0.05, 0.95, 0.2, 0.5, SHEET, SHEET), box(0, 0.92, 0.02, 0.98, 0.21, 0.56, QUILT, QSIDE), box(0.9, 1, 0, 1, 0.2, 0.68, WOOD, WOOD)];   // mattress, quilt over the end, low footboard
+}
+function emitBed(x, y, z, b, out) {
+  const d = bedDir(x, y, z, b) || [1, 0], [dx, dz] = d;
+  // local u runs head to foot, w across; map a local box to block coordinates
+  const map = (u, w) => dx === 1 ? [u, w] : dx === -1 ? [1 - u, 1 - w] : dz === 1 ? [1 - w, u] : [w, 1 - u];
+  const sk = lightAt(0, x, y, z, 15) / 15, bl = lightAt(1, x, y, z, 0) / 15;
+  for (const B of bedBoxes(b, !bedDir(x, y, z, b))) {
+    const [ax, az] = map(B.u0, B.w0), [bx, bz] = map(B.u1, B.w1);
+    const lo = [Math.min(ax, bx), B.y0, Math.min(az, bz)], hi = [Math.max(ax, bx), B.y1, Math.max(az, bz)];
+    for (let fi = 0; fi < 6; fi++) {
+      const f = FACES[fi]; if (fi === 2 && B.y0 > 0.01) continue;   // undersides above the floor are never seen
+      if (fi === 2 && !SEE[getB(x, y - 1, z)]) continue;
+      const ti = f.kind === 'side' ? B.side : B.top, start = out.pos.length / 3;
+      f.c.forEach(c => {
+        const p = [c[0] ? hi[0] : lo[0], c[1] ? hi[1] : lo[1], c[2] ? hi[2] : lo[2]];
+        out.pos.push(x + p[0], y + p[1], z + p[2]); out.fx.push(fi);
+        const [u, v] = faceUV(f, p, ti); out.uv.push(u, v);
+        out.ao.push(f.shade * (p[1] < 0.05 ? 0.62 : 0.92)); out.lit.push(sk, bl);
+      });
+      out.ind.push(start, start + 1, start + 2, start + 2, start + 1, start + 3);
+    }
+  }
+}
 function buildChunk(cx, cz) {
   const pos = [], uv = [], ao = [], lit = [], ind = [], fxa = [];
   const sv = [0, 0, 0, 0], av = [0, 0, 0, 0];
+  const BEDOUT = { pos, uv, ao, lit, ind, fx: fxa };
   for (let y = 0; y < H; y++) for (let lz = 0; lz < CH; lz++) for (let lx = 0; lx < CH; lx++) {
     const x = cx * CH + lx, z = cz * CH + lz;
     const b = getB(x, y, z); if (b === AIR) continue;
+    if (b === BED || b === BED_FT) { emitBed(x, y, z, b, BEDOUT); continue; }
     const jitter = 0.95 + hash3(x, y, z) * 0.07, bfx = GLOSS[b] * 8 + SWAY[b] * 32 + DETAIL[b] * 64;
     for (let fi = 0; fi < 6; fi++) { const f = FACES[fi];
       const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
@@ -1962,8 +2007,8 @@ const ITEMS = {
   frostleaf: { name: 'Frostleaf', color: '#b0d6ec', block: FROSTLEAF },
   goldleaf: { name: 'Goldleaf', color: '#f2b640', block: GOLDLEAF },
 };
-const DROPS = { [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plating', [PAINT_W]: 'paintw', [PAINT_O]: 'painto', [PAINT_T]: 'paintt', [PAINT_K]: 'paintk', [STRIP]: 'strip', [LADDER]: 'ladder', [DOOR]: 'door', [DOOR_OPEN]: 'door', [MOSS]: 'soil', [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: 'stalk', [CAP]: 'cap', [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [RUBY]: 'crystal', [HULL]: 'scrap', [PANEL]: 'scrap', [LAMP]: 'lamp', [BENCH]: 'bench', [FIRE]: 'fire', [BED]: 'bed', [FERRO]: 'ferro', [FURNACE]: 'furnace', [SOLAR]: 'solar', [GEN]: 'gen', [DRILL]: 'drill', [ASSEMBLER]: 'assembler', [PAD]: 'pad', [ASHSAND]: 'ashsand', [REDROCK]: 'redrock', [SOLARITE]: 'solarite', [SNOW]: 'snow', [ICE]: 'ice', [CRYOLITE]: 'cryolite', [AMBERGRASS]: 'soil', [MYCEL]: 'soil', [SALT]: 'salt', [OBSIDIAN]: 'obsidian', [MAGMA]: 'magma', [FROSTLEAF]: 'frostleaf', [GOLDLEAF]: 'goldleaf' };
-const BREAK_TIME = { [GLASS]: 0.4, [BRICK]: 2.2, [PLATE]: 1.6, [PAINT_W]: 0.9, [PAINT_O]: 0.9, [PAINT_T]: 0.9, [PAINT_K]: 0.9, [STRIP]: 0.3, [LADDER]: 0.35, [DOOR]: 0.6, [DOOR_OPEN]: 0.6, [MOSS]: 0.5, [SOIL]: 0.45, [DUNE]: 0.4, [STALK]: 0.9, [CAP]: 0.25, [PLANKS]: 0.7, [BASALT]: 2.6, [LUMITE]: 2.0, [CRYSTAL]: 1.0, [RUBY]: 1.0, [HULL]: 1.6, [PANEL]: 1.6, [LAMP]: 0.3, [BENCH]: 0.8, [FIRE]: 0.6, [BED]: 0.4, [FERRO]: 2.4, [FURNACE]: 1.0, [SOLAR]: 0.8, [GEN]: 1.0, [DRILL]: 1.0, [ASSEMBLER]: 1.0, [PAD]: 1.2, [ASHSAND]: 0.4, [REDROCK]: 2.2, [SOLARITE]: 2.6, [SNOW]: 0.3, [ICE]: 0.8, [CRYOLITE]: 2.4, [AMBERGRASS]: 0.5, [MYCEL]: 0.5, [SALT]: 0.5, [OBSIDIAN]: 3.0, [MAGMA]: 2.0, [FROSTLEAF]: 0.25, [GOLDLEAF]: 0.25 };
+const DROPS = { [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plating', [PAINT_W]: 'paintw', [PAINT_O]: 'painto', [PAINT_T]: 'paintt', [PAINT_K]: 'paintk', [STRIP]: 'strip', [LADDER]: 'ladder', [DOOR]: 'door', [DOOR_OPEN]: 'door', [MOSS]: 'soil', [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: 'stalk', [CAP]: 'cap', [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [RUBY]: 'crystal', [HULL]: 'scrap', [PANEL]: 'scrap', [LAMP]: 'lamp', [BENCH]: 'bench', [FIRE]: 'fire', [BED]: 'bed', [BED_FT]: 'bed', [FERRO]: 'ferro', [FURNACE]: 'furnace', [SOLAR]: 'solar', [GEN]: 'gen', [DRILL]: 'drill', [ASSEMBLER]: 'assembler', [PAD]: 'pad', [ASHSAND]: 'ashsand', [REDROCK]: 'redrock', [SOLARITE]: 'solarite', [SNOW]: 'snow', [ICE]: 'ice', [CRYOLITE]: 'cryolite', [AMBERGRASS]: 'soil', [MYCEL]: 'soil', [SALT]: 'salt', [OBSIDIAN]: 'obsidian', [MAGMA]: 'magma', [FROSTLEAF]: 'frostleaf', [GOLDLEAF]: 'goldleaf' };
+const BREAK_TIME = { [GLASS]: 0.4, [BRICK]: 2.2, [PLATE]: 1.6, [PAINT_W]: 0.9, [PAINT_O]: 0.9, [PAINT_T]: 0.9, [PAINT_K]: 0.9, [STRIP]: 0.3, [LADDER]: 0.35, [DOOR]: 0.6, [DOOR_OPEN]: 0.6, [MOSS]: 0.5, [SOIL]: 0.45, [DUNE]: 0.4, [STALK]: 0.9, [CAP]: 0.25, [PLANKS]: 0.7, [BASALT]: 2.6, [LUMITE]: 2.0, [CRYSTAL]: 1.0, [RUBY]: 1.0, [HULL]: 1.6, [PANEL]: 1.6, [LAMP]: 0.3, [BENCH]: 0.8, [FIRE]: 0.6, [BED]: 0.4, [BED_FT]: 0.4, [FERRO]: 2.4, [FURNACE]: 1.0, [SOLAR]: 0.8, [GEN]: 1.0, [DRILL]: 1.0, [ASSEMBLER]: 1.0, [PAD]: 1.2, [ASHSAND]: 0.4, [REDROCK]: 2.2, [SOLARITE]: 2.6, [SNOW]: 0.3, [ICE]: 0.8, [CRYOLITE]: 2.4, [AMBERGRASS]: 0.5, [MYCEL]: 0.5, [SALT]: 0.5, [OBSIDIAN]: 3.0, [MAGMA]: 2.0, [FROSTLEAF]: 0.25, [GOLDLEAF]: 0.25 };
 const HARD = new Set([BASALT, LUMITE, HULL, PANEL, FERRO, BRICK, PLATE, REDROCK, SOLARITE, CRYOLITE, OBSIDIAN, MAGMA]);
 const NEEDS_PICK = new Set([LUMITE, FERRO, SOLARITE, CRYOLITE]);
 const STATION_NAMES = { [BENCH]: 'Workbench', [FIRE]: 'Campfire', [FURNACE]: 'Furnace', [ASSEMBLER]: 'powered Assembler' };
@@ -2494,15 +2539,21 @@ function collides(x, y, z, hw, h) {
   for (let ix = Math.floor(x - hw); ix <= Math.floor(x + hw); ix++)
     for (let iy = Math.floor(y); iy <= Math.floor(y + h - 0.001); iy++)
       for (let iz = Math.floor(z - hw); iz <= Math.floor(z + hw); iz++)
-        if (!PASS[getB(ix, iy, iz)]) return true;
+        { const b = getB(ix, iy, iz); if (!PASS[b] && y < iy + TOPH[b]) return true; }
   return false;
 }
+// the highest top among solid cells under a box, for landing on half-height blocks
+function landTop(x, y, z, hw) { let t = -1e9; for (let ix = Math.floor(x - hw); ix <= Math.floor(x + hw); ix++) for (let iz = Math.floor(z - hw); iz <= Math.floor(z + hw); iz++) { const iy = Math.floor(y), b = getB(ix, iy, iz); if (!PASS[b] && y < iy + TOPH[b]) t = Math.max(t, iy + TOPH[b]); } return t; }
 function moveAxis(e, axis, d) {
   if (!d) return false;
   const p = e.pos; p[axis] += d;
   if (!collides(p.x, p.y, p.z, e.hw, e.h)) return false;
-  if (axis === 'y') p.y = d < 0 ? Math.floor(p.y) + 1 : Math.floor(p.y + e.h) - e.h - 0.001;
-  else p[axis] = d > 0 ? Math.floor(p[axis] + e.hw) - e.hw - 0.001 : Math.floor(p[axis] - e.hw) + 1 + e.hw + 0.001;
+  if (axis === 'y') { if (d < 0) { const t = landTop(p.x, p.y, p.z, e.hw); p.y = t > -1e8 ? t : Math.floor(p.y) + 1; } else p.y = Math.floor(p.y + e.h) - e.h - 0.001; }
+  else {
+    // step up onto anything half a block high, like a bed
+    if (e.grounded) { const t = landTop(p.x, p.y, p.z, e.hw); if (t > p.y && t - p.y <= 0.6 && !collides(p.x, t + 0.001, p.z, e.hw, e.h)) { p.y = t + 0.001; return false; } }
+    p[axis] = d > 0 ? Math.floor(p[axis] + e.hw) - e.hw - 0.001 : Math.floor(p[axis] - e.hw) + 1 + e.hw + 0.001;
+  }
   return true;
 }
 function onLadder(e) { const x = Math.floor(e.pos.x), z = Math.floor(e.pos.z); return getB(x, Math.floor(e.pos.y + 0.1), z) === LADDER || getB(x, Math.floor(e.pos.y + 1), z) === LADDER; }
@@ -3290,25 +3341,41 @@ function useBlock(h) {
   if (h.b === DRILL) { const m = machines.get(idx(h.x, h.y, h.z)); if (m) collectDrill(m); return true; }
   if (h.b === PAD) { if (ship.pad !== idx(h.x, h.y, h.z)) toast('Your starship is being built on your first Launch Pad'); else openShip(); return true; }
   if (h.b === SOLAR || h.b === GEN) { toast(h.b === GEN ? `Generator online. Powers machines within ${POWER_RANGE} blocks` : daylight > 0.2 ? `Solar Panel charging. Powers machines within ${POWER_RANGE} blocks` : 'Solar Panel idle until sunrise. A Lumite Generator works at night'); return true; }
-  if (h.b === BED) {
-    player.spawn = { x: h.x + 0.5, y: h.y + 1.01, z: h.z + 0.5 };
+  if (isBed(h.b)) {
+    let hx = h.x, hz = h.z; if (h.b === BED_FT) { const bd = bedDir(h.x, h.y, h.z, h.b); if (bd) { hx -= bd[0]; hz -= bd[1]; } }
+    player.spawn = { x: hx + 0.5, y: h.y + 0.6, z: hz + 0.5 };
     if (!isNight()) { toast('Respawn point set. You can sleep here once night falls'); save(); return true; }
     const threat = creatures.some(c => c.kind === 'mite' && c.alive && c.pos.distanceTo(player.pos) < 12);
     if (threat) { toast('You cannot rest with Duskmites nearby', 'warn'); return true; }
-    sleep(); return true;
+    sleep({ x: hx, y: h.y, z: hz }); return true;
   }
   return false;
 }
-function sleep() {
+let sleepPose = null;
+function sleep(bed) {
   SND.sleepy();
-  running = false; sleepEl.style.opacity = 1;
+  running = false;
+  // lie down on the bed: body along it, head on the pillow, and the view settles before the screen fades
+  let lay = null;
+  if (bed) {
+    const bd = bedDir(bed.x, bed.y, bed.z, BED) || [1, 0], [dx, dz] = bd, top = bed.y + 0.5625;
+    const feet = new THREE.Vector3(bed.x + 0.5 + dx * 1.42, top + 0.04, bed.z + 0.5 + dz * 1.42), head = new THREE.Vector3(bed.x + 0.5 - dx * 0.2, top + 0.3, bed.z + 0.5 - dz * 0.2);
+    lay = sleepPose = { order: hero.rotation.order };
+    hero.visible = !cam.first; hero.position.copy(feet); hero.rotation.order = 'YXZ'; hero.rotation.set(Math.PI / 2, Math.atan2(-dx, -dz), 0);   // on your back, head on the pillow
+    if (typeof shL !== 'undefined') { shL.rotation.set(0, 0, 0); shR.rotation.set(0, 0, 0); hipL.rotation.set(0, 0, 0); hipR.rotation.set(0, 0, 0); }
+    if (cam.first) { camera.position.copy(head).add(new THREE.Vector3(0, 0.25, 0)); camera.up.set(-dx, 0, -dz); camera.lookAt(head.x + dx * 0.6, head.y + 3, head.z + dz * 0.6); camera.up.set(0, 1, 0); }
+    else { const mid = head.clone().lerp(feet, 0.5); camera.position.set(mid.x - dz * 2.4 + dx * 0.6, mid.y + 2.1, mid.z + dx * 2.4 + dz * 0.6); camera.lookAt(mid); }
+    player.pos.copy(feet); player.vel.set(0, 0, 0); lay.wake = [bed.x + 0.5, top + 0.001, bed.z + 0.5];   // the hero follows your position while you lie there
+  }
+  setTimeout(() => { sleepEl.style.opacity = 1; }, lay ? 1100 : 0);
   setTimeout(() => {
     if (clock.hour >= 19.5) clock.day++;
     clock.hour = 6.2; player.food = Math.max(0, player.food - 15); player.hp = 10; renderHearts(); lastFoodPips = -1;
     creatures.forEach(c => { if (c.kind === 'mite') { c.alive = false; c.mesh.visible = false; } });
+    if (lay) { hero.rotation.order = lay.order; hero.rotation.x = 0; hero.rotation.z = 0; player.pos.set(...lay.wake); sleepPose = null; }
     complete('night'); save();
-    setTimeout(() => { sleepEl.style.opacity = 0; toast('Day ' + clock.day + '. You wake up rested, and hungry'); if (document.pointerLockElement === canvas) running = true; }, 900);
-  }, 1300);
+    setTimeout(() => { sleepEl.style.opacity = 0; toast('Day ' + clock.day + '. You wake up rested, and hungry'); if (document.pointerLockElement === canvas || IS_TOUCH) running = true; }, 900);
+  }, lay ? 2600 : 1300);
 }
 function placeBlock(repeat) {
   if (flight && flight.on) { if (!repeat) flightUse(); return; }
@@ -3325,6 +3392,15 @@ function placeBlock(repeat) {
   if (getB(x, y, z) !== AIR || y >= H) return;
   const cells = it.block === DOOR ? [[x, y, z], [x, y + 1, z]] : [[x, y, z]];
   if (it.block === DOOR && (y + 1 >= H || getB(x, y + 1, z) !== AIR)) { if (!repeat) toast('A Sliding Door needs two blocks of space'); return; }
+  if (it.block === BED) {
+    const fw = forwardFlat(), fd = Math.abs(fw.x) > Math.abs(fw.z) ? [Math.sign(fw.x), 0] : [0, Math.sign(fw.z)], hx = x + fd[0], hz = z + fd[1];
+    if (getB(hx, y, hz) !== AIR) { if (!repeat) toast('A bed needs two blocks of floor space'); return; }
+    if (boxHits(hx, y, hz, player) || boxHits(x, y, z, player)) return;
+    setBlock(x, y, z, BED_FT); setBlock(hx, y, hz, BED); if (!CREATIVE) removeItem(slots[sel].id, 1); player.swingT = 0.2; SND.place(BED); placed++;
+    player.spawn = { x: hx + 0.5, y: y + 0.6, z: hz + 0.5 }; toast('Respawn point set. Right-click the bed at night to sleep');
+    if (covered({ x: hx + 0.5, y: y - 0.8, z: hz + 0.5 })) complete('bed'); else toast('Tip: build a roof over your bed');
+    return;
+  }
   if (!PASS[it.block] && cells.some(([cx, cy, cz]) => boxHits(cx, cy, cz, player) || creatures.some(c => c.alive && boxHits(cx, cy, cz, c)))) return;
   if (it.block === DOOR) setBlock(x, y + 1, z, DOOR);
   setBlock(x, y, z, it.block); if (!CREATIVE) removeItem(slots[sel].id, 1); player.swingT = 0.2; SND.place(it.block);
@@ -3375,6 +3451,7 @@ function updateInteraction(dt) {
     if (player.swingT <= 0) { player.swingT = 0.3; SND.hit(h.b, 0.7); }
     if (breakProgress >= 1) {
       if (isDoor(h.b)) doorCells(h.x, h.y, h.z).forEach(c => setBlock(c.x, c.y, c.z, AIR));
+      if (isBed(h.b)) { const bd = bedDir(h.x, h.y, h.z, h.b); if (bd) { const s = h.b === BED ? 1 : -1; setBlock(h.x + bd[0] * s, h.y, h.z + bd[1] * s, AIR); } }
       setBlock(h.x, h.y, h.z, AIR); const drop = DROPS[h.b]; SND.brk(h.b); if (drop) SND.pickup();
       if (drop && !CREATIVE) addItem(drop, h.b === PANEL ? 2 : 1);
       if (h.b === HULL || h.b === PANEL) complete('scrap');
@@ -5115,7 +5192,7 @@ const SND = (() => {
     metal: { f: 2300, q: 6, v: 0.15, ring: 900, thud: 0.1 }, glass: { f: 3600, q: 8, v: 0.13, ring: 2500, thud: 0.04 }, fungus: { f: 340, q: 1, v: 0.2, thud: 0.14 },
     snow: { f: 2400, q: 0.6, v: 0.16, thud: 0.08, grains: 1 }, ice: { f: 4200, q: 4, v: 0.12, ring: 3100, thud: 0.06 }, leaf: { f: 2600, q: 0.6, v: 0.14, thud: 0.04, grains: 1 },
   };
-  const matOf = b => (b === MOSS || b === SOIL || b === AMBERGRASS || b === MYCEL) ? 'soft' : (b === DUNE || b === ASHSAND || b === SALT) ? 'sand' : (b === STALK || b === PLANKS || b === BENCH || b === BED) ? 'wood' : b === CAP ? 'fungus'
+  const matOf = b => (b === MOSS || b === SOIL || b === AMBERGRASS || b === MYCEL) ? 'soft' : (b === DUNE || b === ASHSAND || b === SALT) ? 'sand' : (b === STALK || b === PLANKS || b === BENCH || b === BED || b === BED_FT) ? 'wood' : b === CAP ? 'fungus'
     : b === SNOW ? 'snow' : b === ICE ? 'ice' : (b === FROSTLEAF || b === GOLDLEAF) ? 'leaf'
     : (b === CRYSTAL || b === RUBY || b === LAMP || b === GLASS || b === STRIP || b === CRYOLITE) ? 'glass' : (b === HULL || b === PANEL || b === PLATE || b === LADDER || isDoor(b) || MACHINES.has(b)) ? 'metal' : b >= PAINT_W && b <= PAINT_K ? 'wood' : 'stone';
   function hit(b, loud = 1, when = 0) {
@@ -6095,6 +6172,7 @@ function frame(now) {
   else if (running && flight.on) { updateFlight(dt); updateRovers(dt); updateCreatures(dt); updateWorld(dt); }
   else if (running && !player.dead) { updatePlayer(dt); updateRovers(dt); updateCreatures(dt); updateInteraction(dt); updateWorld(dt); }
   else if (flight.on) { flightCamera(0); updateWorld(0); }
+  else if (sleepPose) updateWorld(0);   // lying in bed: hold the pose and the view
   else { animateHero(0, false); updateCamera(); updateWorld(0); }
   pressed.clear();
   let budget = 0;
@@ -6130,7 +6208,7 @@ renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 let castT = 0; const _sunW = new THREE.Vector3();
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer' || c.kind === 'flyer').forEach(c => { const p = landSpot(12, 45, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 2 + rand() * 4; });
-window.__game = { poisNear, poiDone: () => poiDone, sigsFor, resolveSignal, POI_CELL, done, sky, mq: () => mq, mqAdvance, MQ, worldQuests, addItemX: (i, n) => addItem(i, n), npcs: () => npcs, talkTo, STRUCTS, questState, HERE_Q, openQuestLog, station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
+window.__game = { sleepAt: b => sleep(b), poisNear, poiDone: () => poiDone, sigsFor, resolveSignal, POI_CELL, done, sky, mq: () => mq, mqAdvance, MQ, worldQuests, addItemX: (i, n) => addItem(i, n), npcs: () => npcs, talkTo, STRUCTS, questState, HERE_Q, openQuestLog, station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
