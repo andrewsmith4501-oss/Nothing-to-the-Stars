@@ -374,7 +374,7 @@ const W = 288, D = 288, H = 48, CH = 16, WATER = 7, WATER_SURF = WATER + 0.8;
 const AIR = 0, MOSS = 1, SOIL = 2, BASALT = 3, DUNE = 4, STALK = 5, CAP = 6, PLANKS = 7, LUMITE = 8, CRYSTAL = 9, HULL = 10, PANEL = 11, LAMP = 12, BENCH = 13, FIRE = 14, BED = 15;
 const FERRO = 16, FURNACE = 17, SOLAR = 18, GEN = 19, DRILL = 20, ASSEMBLER = 21, PAD = 22;
 const ASHSAND = 34, REDROCK = 35, SOLARITE = 36, SNOW = 37, ICE = 38, CRYOLITE = 39;
-const AMBERGRASS = 40, MYCEL = 41, SALT = 42, OBSIDIAN = 43, MAGMA = 44, FROSTLEAF = 45, GOLDLEAF = 46;   // biome blocks
+const AMBERGRASS = 40, MYCEL = 41, SALT = 42, OBSIDIAN = 43, MAGMA = 44, FROSTLEAF = 45, GOLDLEAF = 46, RUBY = 47;   // biome blocks (Ruby: glowing red crystal)
 const GLASS = 23, BRICK = 24, PLATE = 25, PAINT_W = 26, PAINT_O = 27, PAINT_T = 28, PAINT_K = 29, STRIP = 30, LADDER = 31, DOOR = 32, DOOR_OPEN = 33;
 // SEE: light and sight pass through (air, glass, ladders, open doors). PASS: you can walk through it (air, ladders, open doors)
 const SEE = new Uint8Array(256), PASS = new Uint8Array(256);
@@ -696,9 +696,31 @@ function capTree(x, z, h, th, rad, put, leaf = CAP) {
   }
   put(x, top + 2, z, leaf, true);
 }
+// a tiered tree: a straight trunk carrying two or three flat leaf pads, widest at the bottom
+function tierTree(x, z, h, th, put, leaf) {
+  for (let y = 1; y <= th; y++) put(x, h + y, z, STALK);
+  const pads = th >= 7 ? [[th - 4, 3], [th - 2, 2], [th, 1]] : [[th - 2, 2], [th, 1]];
+  for (const [py, rd] of pads) for (let dx = -rd - 1; dx <= rd + 1; dx++) for (let dz = -rd - 1; dz <= rd + 1; dz++) {
+    const d = Math.hypot(dx, dz); if (d > rd + 0.5) continue;
+    put(x + dx, h + py + 1, z + dz, leaf, true);
+    if (d > rd - 0.6 && hash2(x + dx * 7, z + dz * 3 + py) < 0.35) put(x + dx, h + py, z + dz, leaf, true);   // a few leaves hang below the rim
+  }
+  put(x, h + th + 2, z, leaf, true);
+}
+// a crystal cluster: a tall central spire with smaller spires leaning out around it
+const CRY = GENW ? (GENW.arch === 'crystal' || GENW.seed % 3 === 0 ? RUBY : CRYSTAL) : CRYSTAL;
+function crystalCluster(x, z, h, put, size, blk = CRY) {
+  const tall = 2 + size; for (let y = 1; y <= tall; y++) put(x, h + y, z, blk, true);
+  if (size > 1) put(x + 1, h + 1, z, blk, true);
+  const dirs = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [0, 1], [-1, 0], [0, -1]];
+  for (let i = 0; i < 2 + size; i++) {
+    const [dx, dz] = dirs[Math.floor(hash2(x * 3 + i * 17, z * 5 - i * 11) * 8)], len = 1 + Math.floor(hash2(x - i * 7, z + i * 13) * (size + 1));
+    for (let k = 0; k < len; k++) put(x + dx * (1 + (k >> 1)), h + 1 + k, z + dz * (1 + (k >> 1)), blk, true);
+  }
+}
 function decoBiome(bio, x, z, h, r, r2, put) {
   const g = surfaceOf(x, z, h), col = n => { for (let y = 1; y <= n; y++) put(x, h + y, z, bio.id === 'salt' ? SALT : bio.id === 'volcanic' ? OBSIDIAN : ICE, true); };
-  const crystals = tall => { put(x, h + 1, z, CRYSTAL, true); if (tall > 1) put(x, h + 2, z, CRYSTAL, true); if (tall > 2) put(x, h + 3, z, CRYSTAL, true); for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (hash2(x + dx * 9, z + dz * 9) < 0.4) put(x + dx, h + 1, z + dz, CRYSTAL, true); };
+  const crystals = tall => { if (GENW && r2 > 0.55) { crystalCluster(x, z, h, put, tall); return; } put(x, h + 1, z, CRY, true); if (tall > 1) put(x, h + 2, z, CRY, true); if (tall > 2) put(x, h + 3, z, CRY, true); for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (hash2(x + dx * 9, z + dz * 9) < 0.4) put(x + dx, h + 1, z + dz, CRY, true); };
   switch (bio.id) {
     case 'savanna':   // parasol trees with flat golden canopies
       if (g === AMBERGRASS && r < 0.005) { const th = 5 + Math.floor(r2 * 4), top = h + th; for (let y = 1; y <= th; y++) put(x, h + y, z, STALK); for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) { const d = Math.hypot(dx, dz); if (d < 3.3) put(x + dx, top, z + dz, GOLDLEAF, true); if (d < 1.8) put(x + dx, top + 1, z + dz, GOLDLEAF, true); } }
@@ -727,9 +749,10 @@ function decoBiome(bio, x, z, h, r, r2, put) {
     // generated-world biomes
     case 'meadow': case 'isles':
       if (g !== MOSS || h <= WATER + 1) break;
-      if (r < (bio.id === 'isles' ? 0.008 : 0.006)) capTree(x, z, h, 4 + Math.floor(r2 * 3), 2, put);
+      if (r < (bio.id === 'isles' ? 0.008 : 0.006)) { if (r2 < 0.55) tierTree(x, z, h, 5 + Math.floor(r2 * 6), put, r2 < 0.25 ? GOLDLEAF : CAP); else capTree(x, z, h, 4 + Math.floor(r2 * 3), 2, put); }
       else if (r < 0.009) { put(x, h + 1, z, STALK, true); put(x, h + 2, z, GOLDLEAF, true); }
       else if (r < 0.016) put(x, h + 1, z, CAP, true);
+      else if (r < 0.0168) crystalCluster(x, z, h, put, 1 + Math.floor(r2 * 3));
       break;
     case 'dunesG': if (g === ASHSAND && r < 0.003) { const t = 2 + Math.floor(r2 * 3); for (let y = 1; y <= t; y++) put(x, h + y, z, STALK, true); if (r2 < 0.5) put(x, h + t + 1, z, CAP, true); } break;
     case 'mesas': if (h >= 18 && r < 0.003) crystals(1 + Math.floor(r2 * 2)); else if (h < 15 && r < 0.002) { put(x, h + 1, z, STALK, true); put(x, h + 2, z, STALK, true); } break;
@@ -747,7 +770,7 @@ function decoBiome(bio, x, z, h, r, r2, put) {
       if (r < 0.0025) { for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) { put(x + dx, h + 1, z + dz, BASALT, true); if (r2 < 0.4 && dx + dz === 0) put(x, h + 2, z, BASALT, true); } }
       else if (r < 0.0045) crystals(1 + Math.floor(r2 * 2));
       break;
-    case 'highlands': if (g === MOSS && r < 0.006) capTree(x, z, h, 4 + Math.floor(r2 * 3), 2, put); else if (g === SNOW && r < 0.004) { const t = 2 + Math.floor(r2 * 4); for (let y = 1; y <= t; y++) put(x, h + y, z, ICE, true); } break;
+    case 'highlands': if (g === MOSS && r < 0.006) tierTree(x, z, h, 5 + Math.floor(r2 * 5), put, r2 < 0.5 ? CAP : GOLDLEAF); else if (r > 0.006 && r < 0.0068 && h > WATER + 1) crystalCluster(x, z, h, put, 1 + Math.floor(r2 * 3)); else if (g === SNOW && r < 0.004) { const t = 2 + Math.floor(r2 * 4); for (let y = 1; y <= t; y++) put(x, h + y, z, ICE, true); } break;
   }
 }
 const inOld = (x, z) => x >= OFF && z >= OFF && x < OFF + OLD && z < OFF + OLD;
@@ -1315,6 +1338,7 @@ makeTile('cap_under', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16
 makeTile('planks', t => { planks(t, C.wood); dots(t, [168, 148, 110], 10); });
 makeTile('lumite', t => { fill(t, C.basalt, 0.16); dots(t, [98, 100, 116], 8); clumps(t, C.lumite, 4, 1.2, true, [220, 255, 244]); });
 makeTile('ferro', t => { fill(t, C.basalt, 0.16); dots(t, [98, 100, 116], 8); clumps(t, C.ferro, 5, 1.2, false, [218, 146, 100]); });
+makeTile('ruby', t => { rectF(t, 0, 0, 15, 15, [214, 44, 70], 0.1, true); for (let k = -16; k < 16; k += 5) for (let i = 0; i < 16; i++) { t.P(i, i + k, [255, 178, 186], true); t.P(i, i + k + 1, [150, 18, 44], true); } frameR(t, 0, 0, 15, 15, [236, 86, 104]); });
 makeTile('crystal', t => { rectF(t, 0, 0, 15, 15, C.sky, 0.08, true); for (let k = -16; k < 16; k += 5) for (let i = 0; i < 16; i++) { t.P(i, i + k, [226, 248, 255], true); t.P(i, i + k + 1, [100, 168, 228], true); } frameR(t, 0, 0, 15, 15, [110, 180, 236]); });
 makeTile('hull', t => { fill(t, C.hull, 0.05); frameR(t, 0, 0, 15, 15, [150, 156, 170]); for (let x = 1; x < 15; x++) t.P(x, 7, [168, 174, 188]); [[2, 2], [13, 2], [2, 13], [13, 13], [2, 9], [13, 9], [2, 5], [13, 5]].forEach(([x, y]) => t.P(x, y, [116, 122, 138])); });
 makeTile('panel', t => { stripes(t, 0, 0, 15, 15, C.orange, C.dark); frameR(t, 0, 0, 15, 15, [90, 92, 100]); });
@@ -1374,7 +1398,7 @@ const BLOCK_TEX = {
   [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plate', [PAINT_W]: 'paint_w', [PAINT_O]: 'paint_o', [PAINT_T]: 'paint_t', [PAINT_K]: 'paint_k', [STRIP]: 'strip', [LADDER]: 'ladder',
   [DOOR]: ['metal_bottom', 'door', 'metal_bottom'], [DOOR_OPEN]: 'door_open',
   [MOSS]: ['moss_top', 'moss_side', 'soil'], [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: ['stalk_top', 'stalk_side', 'stalk_top'],
-  [CAP]: ['cap_top', 'cap_side', 'cap_under'], [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [HULL]: 'hull', [PANEL]: 'panel', [LAMP]: 'lamp',
+  [CAP]: ['cap_top', 'cap_side', 'cap_under'], [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [RUBY]: 'ruby', [HULL]: 'hull', [PANEL]: 'panel', [LAMP]: 'lamp',
   [BENCH]: ['bench_top', 'bench_side', 'metal_bottom'], [FIRE]: ['fire_top', 'fire_side', 'basalt'], [BED]: ['bed_top', 'bed_side', 'metal_bottom'], [FERRO]: 'ferro',
   [FURNACE]: ['furnace_top', 'furnace_side', 'furnace_top'], [SOLAR]: ['solar_top', 'machine_side', 'metal_bottom'], [GEN]: ['gen_top', 'gen_side', 'metal_bottom'],
   [DRILL]: ['drill_top', 'drill_side', 'metal_bottom'], [ASSEMBLER]: ['asm_top', 'asm_side', 'metal_bottom'], [PAD]: ['pad_top', 'pad_side', 'metal_bottom'],
@@ -1402,7 +1426,7 @@ function faceUV(f, c, ti) {
 }
 
 // ---------- Block light: sunlight from above plus light from lamps, fires and glowing blocks (0-15, like the classic block games) ----------
-const EMIT = { [STRIP]: 15, [LAMP]: 15, [FIRE]: 14, [FURNACE]: 13, [GEN]: 13, [CRYSTAL]: 7, [CAP]: 6, [LUMITE]: 5, [SOLARITE]: 6, [CRYOLITE]: 6, [MAGMA]: 12, [MYCEL]: 2 };
+const EMIT = { [STRIP]: 15, [LAMP]: 15, [FIRE]: 14, [FURNACE]: 13, [GEN]: 13, [CRYSTAL]: 7, [RUBY]: 9, [CAP]: 6, [LUMITE]: 5, [SOLARITE]: 6, [CRYOLITE]: 6, [MAGMA]: 12, [MYCEL]: 2 };
 let markLight = () => {};
 // Recompute light for columns x0..x1, z0..z1. It works in a box 15 blocks wider, seeded from the light already
 // around it, then writes back every cell that changed and marks those chunks for a rebuild.
@@ -1461,14 +1485,14 @@ const isOpaque = (x, y, z) => !SEE[getB(x, y, z)];
 const lightAt = (L, x, y, z, outside) => { if (y >= H) return outside; if (y < 0) return 0; const c = peekChunk(x >> 4, z >> 4); if (!c) return outside; return (L ? c.blk : c.sky)[(x & 15) + ((z & 15) << 4) + (y << 8)]; };
 // per-block surface look for the high-quality shader: 1-3 = how glossy, sway = leaves that move in the wind
 const GLOSS = new Uint8Array(256), SWAY = new Uint8Array(256);
-[[ICE, 3], [GLASS, 3], [OBSIDIAN, 3], [PLATE, 2], [CRYSTAL, 2], [CRYOLITE, 2], [HULL, 1], [PANEL, 1], [SOLARITE, 1], [LUMITE, 1], [SALT, 1], [PAINT_W, 1], [PAINT_O, 1], [PAINT_T, 1], [PAINT_K, 1], [SOLAR, 2], [PAD, 1], [FERRO, 1]].forEach(([b, g]) => (GLOSS[b] = g));
+[[ICE, 3], [GLASS, 3], [OBSIDIAN, 3], [PLATE, 2], [CRYSTAL, 2], [RUBY, 2], [CRYOLITE, 2], [HULL, 1], [PANEL, 1], [SOLARITE, 1], [LUMITE, 1], [SALT, 1], [PAINT_W, 1], [PAINT_O, 1], [PAINT_T, 1], [PAINT_K, 1], [SOLAR, 2], [PAD, 1], [FERRO, 1]].forEach(([b, g]) => (GLOSS[b] = g));
 [CAP, FROSTLEAF, GOLDLEAF].forEach(b => (SWAY[b] = 1));
 // natural surfaces get fine procedural detail in the realistic shader: 1 rock, 2 soil and sand, 3 grass, 4 wood, 5 leaves, 6 snow and ice
 const DETAIL = new Uint8Array(256);
 [[BASALT, 1], [REDROCK, 1], [OBSIDIAN, 1], [LUMITE, 1], [FERRO, 1], [SOLARITE, 1], [CRYOLITE, 1], [MAGMA, 1], [SOIL, 2], [DUNE, 2], [ASHSAND, 2], [SALT, 2],
  [MOSS, 3], [AMBERGRASS, 3], [MYCEL, 3], [STALK, 4], [PLANKS, 4], [CAP, 5], [FROSTLEAF, 5], [GOLDLEAF, 5], [SNOW, 6], [ICE, 6]].forEach(([b, d]) => (DETAIL[b] = d));
 // 7: made things (hull, panels, bricks, paint, machines): soft-edged texels, fine brushed grain and bevelled block edges
-[HULL, PANEL, PLATE, BRICK, PAINT_W, PAINT_O, PAINT_T, PAINT_K, STRIP, LAMP, BENCH, BED, FURNACE, SOLAR, GEN, DRILL, ASSEMBLER, PAD, DOOR, CRYSTAL].forEach(b => (DETAIL[b] = 7));
+[HULL, PANEL, PLATE, BRICK, PAINT_W, PAINT_O, PAINT_T, PAINT_K, STRIP, LAMP, BENCH, BED, FURNACE, SOLAR, GEN, DRILL, ASSEMBLER, PAD, DOOR, CRYSTAL, RUBY].forEach(b => (DETAIL[b] = 7));
 const smoothTex = new THREE.CanvasTexture(atlasCanvas); smoothTex.minFilter = THREE.LinearMipmapLinearFilter; smoothTex.magFilter = THREE.LinearFilter;
 const chunkMat = new THREE.ShaderMaterial({
   extensions: { derivatives: true },
@@ -1627,7 +1651,7 @@ const GFX = (() => {
       vec3 p3 = fract(vec3(floor(gl_FragCoord.xy), 7.0).xyx * 0.1031); p3 += dot(p3, p3.yzx + 33.33); float n = fract((p3.x + p3.y) * p3.z); c += (n - 0.5) * 0.012;   // a fixed dither against banding (it used to change every frame, which read as flicker)
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }`, { t: { value: null }, b1: { value: null }, b2: { value: null }, b3: { value: null }, sh: { value: null }, useSh: { value: 0 }, bloom: { value: 0.32 }, expo: { value: 1 },
-      shadowTint: { value: new THREE.Color(1, 1, 1) }, hiTint: { value: new THREE.Color(1, 1, 1) }, sat: { value: 0.97 }, contrast: { value: 1.04 }, vig: { value: 0.35 }, time: { value: 0 }, res: { value: new THREE.Vector2() } });
+      shadowTint: { value: new THREE.Color(1, 1, 1) }, hiTint: { value: new THREE.Color(1, 1, 1) }, sat: { value: 1.08 }, contrast: { value: 1.05 }, vig: { value: 0.35 }, time: { value: 0 }, res: { value: new THREE.Vector2() } });
   function pass(m, target) { quad.material = m; renderer.setRenderTarget(target); renderer.render(quadScene, quadCam); }
   function setSize() {
     const pr = renderer.getPixelRatio(), w = Math.max(1, Math.floor(window.innerWidth * pr)), h = Math.max(1, Math.floor(window.innerHeight * pr));
@@ -1874,8 +1898,8 @@ const ITEMS = {
   frostleaf: { name: 'Frostleaf', color: '#b0d6ec', block: FROSTLEAF },
   goldleaf: { name: 'Goldleaf', color: '#f2b640', block: GOLDLEAF },
 };
-const DROPS = { [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plating', [PAINT_W]: 'paintw', [PAINT_O]: 'painto', [PAINT_T]: 'paintt', [PAINT_K]: 'paintk', [STRIP]: 'strip', [LADDER]: 'ladder', [DOOR]: 'door', [DOOR_OPEN]: 'door', [MOSS]: 'soil', [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: 'stalk', [CAP]: 'cap', [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [HULL]: 'scrap', [PANEL]: 'scrap', [LAMP]: 'lamp', [BENCH]: 'bench', [FIRE]: 'fire', [BED]: 'bed', [FERRO]: 'ferro', [FURNACE]: 'furnace', [SOLAR]: 'solar', [GEN]: 'gen', [DRILL]: 'drill', [ASSEMBLER]: 'assembler', [PAD]: 'pad', [ASHSAND]: 'ashsand', [REDROCK]: 'redrock', [SOLARITE]: 'solarite', [SNOW]: 'snow', [ICE]: 'ice', [CRYOLITE]: 'cryolite', [AMBERGRASS]: 'soil', [MYCEL]: 'soil', [SALT]: 'salt', [OBSIDIAN]: 'obsidian', [MAGMA]: 'magma', [FROSTLEAF]: 'frostleaf', [GOLDLEAF]: 'goldleaf' };
-const BREAK_TIME = { [GLASS]: 0.4, [BRICK]: 2.2, [PLATE]: 1.6, [PAINT_W]: 0.9, [PAINT_O]: 0.9, [PAINT_T]: 0.9, [PAINT_K]: 0.9, [STRIP]: 0.3, [LADDER]: 0.35, [DOOR]: 0.6, [DOOR_OPEN]: 0.6, [MOSS]: 0.5, [SOIL]: 0.45, [DUNE]: 0.4, [STALK]: 0.9, [CAP]: 0.25, [PLANKS]: 0.7, [BASALT]: 2.6, [LUMITE]: 2.0, [CRYSTAL]: 1.0, [HULL]: 1.6, [PANEL]: 1.6, [LAMP]: 0.3, [BENCH]: 0.8, [FIRE]: 0.6, [BED]: 0.4, [FERRO]: 2.4, [FURNACE]: 1.0, [SOLAR]: 0.8, [GEN]: 1.0, [DRILL]: 1.0, [ASSEMBLER]: 1.0, [PAD]: 1.2, [ASHSAND]: 0.4, [REDROCK]: 2.2, [SOLARITE]: 2.6, [SNOW]: 0.3, [ICE]: 0.8, [CRYOLITE]: 2.4, [AMBERGRASS]: 0.5, [MYCEL]: 0.5, [SALT]: 0.5, [OBSIDIAN]: 3.0, [MAGMA]: 2.0, [FROSTLEAF]: 0.25, [GOLDLEAF]: 0.25 };
+const DROPS = { [GLASS]: 'glass', [BRICK]: 'brick', [PLATE]: 'plating', [PAINT_W]: 'paintw', [PAINT_O]: 'painto', [PAINT_T]: 'paintt', [PAINT_K]: 'paintk', [STRIP]: 'strip', [LADDER]: 'ladder', [DOOR]: 'door', [DOOR_OPEN]: 'door', [MOSS]: 'soil', [SOIL]: 'soil', [BASALT]: 'basalt', [DUNE]: 'dune', [STALK]: 'stalk', [CAP]: 'cap', [PLANKS]: 'planks', [LUMITE]: 'lumite', [CRYSTAL]: 'crystal', [RUBY]: 'crystal', [HULL]: 'scrap', [PANEL]: 'scrap', [LAMP]: 'lamp', [BENCH]: 'bench', [FIRE]: 'fire', [BED]: 'bed', [FERRO]: 'ferro', [FURNACE]: 'furnace', [SOLAR]: 'solar', [GEN]: 'gen', [DRILL]: 'drill', [ASSEMBLER]: 'assembler', [PAD]: 'pad', [ASHSAND]: 'ashsand', [REDROCK]: 'redrock', [SOLARITE]: 'solarite', [SNOW]: 'snow', [ICE]: 'ice', [CRYOLITE]: 'cryolite', [AMBERGRASS]: 'soil', [MYCEL]: 'soil', [SALT]: 'salt', [OBSIDIAN]: 'obsidian', [MAGMA]: 'magma', [FROSTLEAF]: 'frostleaf', [GOLDLEAF]: 'goldleaf' };
+const BREAK_TIME = { [GLASS]: 0.4, [BRICK]: 2.2, [PLATE]: 1.6, [PAINT_W]: 0.9, [PAINT_O]: 0.9, [PAINT_T]: 0.9, [PAINT_K]: 0.9, [STRIP]: 0.3, [LADDER]: 0.35, [DOOR]: 0.6, [DOOR_OPEN]: 0.6, [MOSS]: 0.5, [SOIL]: 0.45, [DUNE]: 0.4, [STALK]: 0.9, [CAP]: 0.25, [PLANKS]: 0.7, [BASALT]: 2.6, [LUMITE]: 2.0, [CRYSTAL]: 1.0, [RUBY]: 1.0, [HULL]: 1.6, [PANEL]: 1.6, [LAMP]: 0.3, [BENCH]: 0.8, [FIRE]: 0.6, [BED]: 0.4, [FERRO]: 2.4, [FURNACE]: 1.0, [SOLAR]: 0.8, [GEN]: 1.0, [DRILL]: 1.0, [ASSEMBLER]: 1.0, [PAD]: 1.2, [ASHSAND]: 0.4, [REDROCK]: 2.2, [SOLARITE]: 2.6, [SNOW]: 0.3, [ICE]: 0.8, [CRYOLITE]: 2.4, [AMBERGRASS]: 0.5, [MYCEL]: 0.5, [SALT]: 0.5, [OBSIDIAN]: 3.0, [MAGMA]: 2.0, [FROSTLEAF]: 0.25, [GOLDLEAF]: 0.25 };
 const HARD = new Set([BASALT, LUMITE, HULL, PANEL, FERRO, BRICK, PLATE, REDROCK, SOLARITE, CRYOLITE, OBSIDIAN, MAGMA]);
 const NEEDS_PICK = new Set([LUMITE, FERRO, SOLARITE, CRYOLITE]);
 const STATION_NAMES = { [BENCH]: 'Workbench', [FIRE]: 'Campfire', [FURNACE]: 'Furnace', [ASSEMBLER]: 'powered Assembler' };
@@ -5017,7 +5041,7 @@ const SND = (() => {
   };
   const matOf = b => (b === MOSS || b === SOIL || b === AMBERGRASS || b === MYCEL) ? 'soft' : (b === DUNE || b === ASHSAND || b === SALT) ? 'sand' : (b === STALK || b === PLANKS || b === BENCH || b === BED) ? 'wood' : b === CAP ? 'fungus'
     : b === SNOW ? 'snow' : b === ICE ? 'ice' : (b === FROSTLEAF || b === GOLDLEAF) ? 'leaf'
-    : (b === CRYSTAL || b === LAMP || b === GLASS || b === STRIP || b === CRYOLITE) ? 'glass' : (b === HULL || b === PANEL || b === PLATE || b === LADDER || isDoor(b) || MACHINES.has(b)) ? 'metal' : b >= PAINT_W && b <= PAINT_K ? 'wood' : 'stone';
+    : (b === CRYSTAL || b === RUBY || b === LAMP || b === GLASS || b === STRIP || b === CRYOLITE) ? 'glass' : (b === HULL || b === PANEL || b === PLATE || b === LADDER || isDoor(b) || MACHINES.has(b)) ? 'metal' : b >= PAINT_W && b <= PAINT_K ? 'wood' : 'stone';
   function hit(b, loud = 1, when = 0) {
     const m = MAT[matOf(b)];
     noise({ f: 6000, type: 'highpass', q: 0.7, d: 0.012, v: 0.06 * loud, when });                                   // the tool's tick
