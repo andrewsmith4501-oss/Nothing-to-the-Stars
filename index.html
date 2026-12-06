@@ -1331,7 +1331,7 @@ const BLOCK_TEX = {
 };
 const texOf = (b, kind) => { const e = BLOCK_TEX[b]; return TILES[typeof e === 'string' ? e : kind === 'top' ? e[0] : kind === 'bottom' ? e[2] : e[1]]; };
 const atlasTex = new THREE.CanvasTexture(atlasCanvas);
-atlasTex.magFilter = THREE.NearestFilter; atlasTex.minFilter = THREE.NearestMipmapNearestFilter;
+atlasTex.magFilter = THREE.NearestFilter; atlasTex.minFilter = THREE.NearestMipmapLinearFilter;   // blend between mip levels so distant textures do not pop and shimmer
 atlasTex.anisotropy = 1;
 
 const FACES = [
@@ -1457,7 +1457,7 @@ const chunkMat = new THREE.ShaderMaterial({
       if (k < 4.5) return vn(q * vec2(26.0, 2.5)) * 0.6 + vn(q * vec2(70.0, 9.0)) * 0.4;
       if (k < 5.5) return vn(q * 7.0) * 0.45 + vn(q * 21.0) * 0.35 + vn(q * 55.0) * 0.2;
       if (k < 6.5) return vn(q * 6.0) * 0.6 + vn(q * 33.0) * 0.4;
-      return vn(q * vec2(96.0, 5.0)) * 0.55 + vn(q * 23.0) * 0.45;
+      return vn(q * vec2(32.0, 4.0)) * 0.55 + vn(q * 13.0) * 0.45;
     }
     float shadowTap(vec2 uv, float d) { return step(d, unpackRGBAToDepth(texture2D(shadowMap, uv))); }
     float shadowAt(vec3 wp) {
@@ -1495,15 +1495,18 @@ const chunkMat = new THREE.ShaderMaterial({
           vec2 q = mod(vec2(dot(vWorld, T), dot(vWorld, Bv)), 256.0);
           float kk = dk; if (dk > 2.5 && dk < 3.5 && N.y < 0.5) kk = 2.0; if (dk > 5.5 && N.y < 0.5) kk = 1.0;
           float fade = 1.0 - smoothstep(14.0, 46.0, vDepth);
+          // made blocks: fade the fine grain and the bevels out before they get smaller than a pixel, or they shimmer as you look around
+          float px = max(fwidth(q.x), fwidth(q.y)), gaa = kk > 6.5 ? 1.0 - smoothstep(0.006, 0.016, px) : 1.0;
+          fade *= gaa;
           float h = detailH(kk, q), e = 0.02;
           float hx = detailH(kk, q + vec2(e, 0.0)) - h, hy = detailH(kk, q + vec2(0.0, e)) - h;
           float amp = kk < 1.5 ? 0.42 : kk < 2.5 ? 0.24 : kk < 3.5 ? 0.3 : kk < 4.5 ? 0.34 : kk < 5.5 ? 0.5 : kk < 6.5 ? 0.12 : 0.08;
           t.rgb *= 1.0 + (h - 0.5) * amp * (0.4 + 0.6 * fade);
-          float bk = (kk < 1.5 ? 1.6 : kk < 5.5 ? 0.9 : kk < 6.5 ? 0.5 : 0.25) * fade;
+          float bk = (kk < 1.5 ? 1.6 : kk < 5.5 ? 0.9 : kk < 6.5 ? 0.5 : 0.0) * fade;   // made blocks keep the grain in colour only: as relief it sparkles
           N = normalize(N - (hx * T + hy * Bv) / e * 0.06 * bk);
           if (kk > 5.5 && kk < 6.5) sparkle = step(0.992, h2(floor(q * 48.0))) * fade;
           if (kk > 6.5) {   // bevelled edge on each made block: catches the light, slightly worn
-            vec2 fq = fract(q), dq = min(fq, 1.0 - fq); float ed = min(dq.x, dq.y), bev = (1.0 - smoothstep(0.0, 0.05, ed)) * (0.5 + 0.5 * fade);
+            vec2 fq = fract(q), dq = min(fq, 1.0 - fq); float ed = min(dq.x, dq.y), bev = (1.0 - smoothstep(0.0, max(0.05, px * 2.5), ed)) * (0.5 + 0.5 * fade) * (1.0 - smoothstep(0.01, 0.03, px));
             vec2 ev = dq.x < dq.y ? vec2(fq.x < 0.5 ? -1.0 : 1.0, 0.0) : vec2(0.0, fq.y < 0.5 ? -1.0 : 1.0);
             N = normalize(N + (ev.x * T + ev.y * Bv) * bev * 0.7); t.rgb *= 1.0 - bev * 0.1;
           }
@@ -1571,7 +1574,7 @@ const GFX = (() => {
       c *= mix(shadowTint, hiTint, smoothstep(0.05, 0.8, L));
       c = mix(vec3(L), c, sat); c = (c - 0.5) * contrast + 0.5;
       vec2 q = vUv - 0.5; c *= 1.0 - vig * dot(q, q) * 1.6;
-      float n = fract(sin(dot(vUv * res + fract(time) * 97.0, vec2(12.9898, 78.233))) * 43758.5453); c += (n - 0.5) * 0.018;
+      vec3 p3 = fract(vec3(floor(gl_FragCoord.xy), 7.0).xyx * 0.1031); p3 += dot(p3, p3.yzx + 33.33); float n = fract((p3.x + p3.y) * p3.z); c += (n - 0.5) * 0.012;   // a fixed dither against banding (it used to change every frame, which read as flicker)
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }`, { t: { value: null }, b1: { value: null }, b2: { value: null }, b3: { value: null }, sh: { value: null }, useSh: { value: 0 }, bloom: { value: 0.32 }, expo: { value: 1 },
       shadowTint: { value: new THREE.Color(1, 1, 1) }, hiTint: { value: new THREE.Color(1, 1, 1) }, sat: { value: 0.97 }, contrast: { value: 1.04 }, vig: { value: 0.35 }, time: { value: 0 }, res: { value: new THREE.Vector2() } });
