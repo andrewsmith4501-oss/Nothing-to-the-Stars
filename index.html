@@ -113,6 +113,13 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
 .part .info { flex: 1; min-width: 0; }
 .part .prog { font-size: 13px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 .part.full .prog { color: var(--glow); }
+#stBar { display: flex; gap: 18px; flex-wrap: wrap; font-family: var(--display); letter-spacing: .08em; text-transform: uppercase; font-size: 13px; color: var(--ink-dim); margin: 6px 0 10px; }
+#stBar b { color: var(--glow); }
+#stBody { max-height: 52vh; overflow-y: auto; padding-right: 6px; }
+#stBody h2 { margin-top: 14px; }
+.part .sw { width: 32px; height: 32px; flex: none; }
+.part .swatch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.part .swatch i { display: block; border-radius: 2px; }
 .recipe { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--panel-edge); }
 .recipe.locked { opacity: .55; }
 .recipe .info { flex: 1; min-width: 0; }
@@ -187,7 +194,7 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
   <svg id="stamina" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="17"></circle><circle class="fg" id="stamFg" cx="22" cy="22" r="17"></circle></svg>
   <div id="vitals"><span class="vlabel">Suit</span><div class="bar" id="hearts"></div><span class="vlabel">Food</span><div class="bar" id="food"></div></div>
   <div id="goals"><h3><b id="goalTitle" style="font-weight:inherit">Ch. 1 · Survive</b> <span id="goalCount"></span></h3><ul id="goalList"></ul></div>
-  <div id="status"><div class="pill" id="clock"></div><div class="pill" id="biomePill"></div><div class="pill" id="state"></div><div class="pill bad" id="weather" hidden></div></div>
+  <div id="status"><div class="pill" id="clock"></div><div class="pill" id="biomePill"></div><div class="pill" id="state"></div><div class="pill" id="crPill" hidden></div><div class="pill bad" id="weather" hidden></div></div>
   <div id="itemname"></div>
   <div id="hotbar"></div>
   <div id="toasts"></div>
@@ -279,6 +286,18 @@ button.tab.on { color: #04110e; background: var(--glow); border-color: var(--glo
     <div id="shipParts"></div>
     <div class="meter"><i id="shipMeter"></i></div>
     <div class="btnrow" style="margin-top:16px"><button id="launchBtn" disabled>Board ship</button><button id="closeShip" class="ghost">Back outside</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="stationScreen" hidden>
+  <div class="card wide">
+    <div class="log" id="stLog">Docked</div>
+    <h1 id="stTitle">Space <span>station</span></h1>
+    <p id="stNote"></p>
+    <div id="stBar"></div>
+    <div class="tabs" id="stTabs"><button class="tab" data-t="trade">Trade</button><button class="tab" data-t="repair">Repairs</button><button class="tab" data-t="mods">Ship upgrades</button><button class="tab" data-t="paint">Paint shop</button></div>
+    <div id="stBody"></div>
+    <div class="btnrow" style="margin-top:16px"><button id="undockBtn">Undock</button></div>
   </div>
 </div>
 
@@ -1667,6 +1686,7 @@ const ITEMS = {
   cryocell: { name: 'Cryo Fuel Cell', color: '#bfeaff' },
   hyperdrive: { name: 'Hyperdrive Core', color: '#b48cff' },
   warpcell: { name: 'Warp Cell', color: '#c89bff' },
+  patch: { name: 'Hull Patch', color: '#e0e6ee' },
   salt: { name: 'Salt Crust', color: '#ece8e2', block: SALT },
   obsidian: { name: 'Obsidian', color: '#2a2434', block: OBSIDIAN },
   magma: { name: 'Magma Rock', color: '#ff7a1e', block: MAGMA },
@@ -1715,6 +1735,7 @@ const RECIPES = [
   { out: 'hopper', n: 1, need: { frame: 3, ingot: 4, wire: 4, lens: 1, cell: 1 }, desc: 'A small flying craft. Hover, climb and dive. Runs on Lumite', station: ASSEMBLER },
   // ---- tier 5: parts from other worlds ----
   { out: 'scutter', n: 1, need: { solarite: 4, ingot: 2, rod: 2 }, desc: 'Solarite edge. Cuts through any rock in a blink', station: BENCH },
+  { out: 'patch', n: 1, need: { ingot: 2, scrap: 1 }, desc: 'Hold it and right-click your landed ship to repair 40% hull', station: BENCH },
   { out: 'cryocell', n: 1, need: { cryolite: 2, ingot: 1 }, desc: 'Fills your ship\'s launch fuel all the way', station: ASSEMBLER },
   { out: 'hyperdrive', n: 1, need: { solarite: 8, cryolite: 8, circuit: 4, reactor: 1 }, desc: 'Folds space so your ship can jump between stars. Hold it and right-click your starship to install it', station: ASSEMBLER },
   { out: 'warpcell', n: 1, need: { solarite: 2, cryolite: 2, lumite: 4 }, desc: 'Fuel for one hyperdrive jump to another star system', station: ASSEMBLER },
@@ -1771,6 +1792,7 @@ const WOODC = [170, 128, 84], STEELC = [178, 184, 196];
 sprite('solarite', g => { g.poly([[3, 7], [6, 3], [11, 3], [14, 7], [12, 13], [5, 13]], C2.rock, 0.2); for (let k = 0; k < 4; k++) g.disc(5 + g.r() * 6, 5 + g.r() * 6, 1.4, C2.sol, 0.12); g.P(7, 6, [255, 250, 210]); });
 sprite('cryolite', g => { g.poly([[6, 1], [9, 3], [9, 14], [5, 14], [4, 4]], C2.cryo, 0.06); g.poly([[10, 5], [13, 7], [12, 14], [9, 14]], [120, 190, 240], 0.06); g.line(6, 3, 6, 12, [255, 255, 255]); });
 sprite('scutter', g => { g.line(2, 13, 10, 5, [90, 96, 110], 2); g.poly([[4, 1], [9, 1], [13, 3], [15, 7], [15, 12], [13, 10], [12, 6.5], [9, 4], [4, 3]], C2.sol, 0.12); g.line(6, 2, 13, 8, [255, 250, 210]); });
+sprite('patch', g => { g.box(2, 4, 13, 11, [200, 206, 216], 0.06); g.box(2, 4, 13, 4, [150, 156, 168]); g.box(2, 11, 13, 11, [150, 156, 168]); g.box(6, 6, 9, 9, [255, 122, 47]); [[3, 5], [12, 5], [3, 10], [12, 10]].forEach(([x, y]) => g.P(x, y, [110, 116, 128])); });
 sprite('warpcell', g => { g.box(5, 3, 10, 12, [170, 120, 255], 0.1); g.box(5, 1, 10, 2, STEELC); g.box(5, 13, 10, 14, STEELC); g.line(6, 3, 6, 12, [240, 220, 255]); g.disc(8, 8, 1.6, [255, 255, 255]); g.box(7, 0, 8, 0, STEELC); });
 sprite('cryocell', g => { g.box(5, 3, 10, 12, C2.cryo, 0.08); g.box(5, 1, 10, 2, STEELC); g.box(5, 13, 10, 14, STEELC); g.line(6, 3, 6, 12, [255, 255, 255]); g.box(8, 5, 9, 10, [120, 190, 240]); g.box(7, 0, 8, 0, STEELC); });
 sprite('hyperdrive', g => { g.disc(8, 8, 6.5, [92, 98, 112]); g.disc(8, 8, 5, [150, 110, 255], 0.1); for (let a = 0; a < Math.PI * 2; a += 0.2) g.P(8 + Math.cos(a) * 3.3, 8 + Math.sin(a) * 3.3, [220, 200, 255]); g.disc(8, 8, 1.5, [255, 255, 255]); });
@@ -2252,13 +2274,13 @@ if (saved) {
 }
 function save() {
   try {
-    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : WORLD_SYS, vs: [...visitedSys], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
+    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : WORLD_SYS, vs: [...visitedSys], cr: credits, disc: [...discovered], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
       rovers: rovers.map(r => [r.pos.x, r.pos.y, r.pos.z, r.yaw, r.fuel, r.kind]), at: ship.at, wv: 3, ex: [...explored].slice(-40000), wpw: surfWp || null,
     };
-    const shipG = { installed: ship.installed, launched: ship.launched, fuel: ship.fuel, hyper: ship.hyper };
+    const shipG = { installed: ship.installed, launched: ship.launched, fuel: ship.fuel, hyper: ship.hyper, hull: ship.hull, mods: ship.mods, paint: ship.paint };
     if (PLANET === 'home') localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(glob, local, { ship: Object.assign(shipG, { pad: ship.pad, at: ship.at }) })));
     else {
       // your home world's blocks and launch pad stay in the main save; this world's go in its own
@@ -2696,6 +2718,7 @@ const shipParts = {};
   const WHITE = L(0xe8ecf2), PALE = L(0xcfd5de), DARK = L(0x343b47), ORANGE = L(0xff7a2f), STEEL = L(0x8a919e);
   const GLOW = new THREE.MeshBasicMaterial({ color: 0x4ef5c6 }), HOT = new THREE.MeshBasicMaterial({ color: 0xffb060 });
   const GLASS = new THREE.MeshLambertMaterial({ color: 0x7fe0ff, emissive: 0x0a3a4a, transparent: true, opacity: 0.78 });
+  shipModel.userData.mats = { WHITE, PALE, ORANGE, DARK };
   const box = (w, h, d, m, x, y, z, rx = 0, ry = 0, rz = 0, parent) => { const o = new THREE.Mesh(roundBox(w, h, d, 0.12), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); if (parent) parent.add(o); return o; };
   const cyl = (r1, r2, len, m, x, y, z, rx = 0, parent, seg = 14) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, seg), m); o.position.set(x, y, z); o.rotation.x = rx; if (parent) parent.add(o); return o; };
   const grp = (...kids) => { const g = new THREE.Group(); kids.forEach(k => g.add(k)); return g; };
@@ -3196,6 +3219,7 @@ function besideShip() {
 function useShip() {
   if (!shipComplete()) { openShip(); return; }
   if (slots[sel] && slots[sel].id === 'hyperdrive' && !ship.hyper) { removeItem('hyperdrive', 1); ship.hyper = true; SND.craft(); complete('installhd'); save(); toast('Hyperdrive installed. In space, open the galaxy map ' + (IS_TOUCH ? '(Map)' : '(M)') + ' and pick a star to jump to'); toast('Each jump burns one Warp Cell from your bag'); return; }
+  if (slots[sel] && slots[sel].id === 'patch' && ship.hull < maxHull()) { removeItem('patch', 1); ship.hull = Math.min(maxHull(), ship.hull + 40); SND.craft(); toast('Hull patched: ' + Math.round(ship.hull) + '%'); save(); return; }
   if (slots[sel] && (slots[sel].id === 'cell' || slots[sel].id === 'cryocell') && ship.fuel < 100) { const id = slots[sel].id; removeItem(id, 1); ship.fuel = Math.min(100, ship.fuel + (id === 'cryocell' ? 100 : 50)); SND.craft(); toast('Launch fuel: ' + Math.round(ship.fuel) + '%'); return; }
   boardShip();
 }
@@ -3297,6 +3321,68 @@ function paintFor(p, seed) {
   if (p.type === 'earth') return (x, y) => { const n = fbm(x * 0.06 + 40, y * 0.09 + 7), cl = fbm(x * 0.12 + 90, y * 0.2); if (Math.abs(y - 64) > 54) return [240, 246, 250]; if (cl > 0.64) return [244, 248, 252]; if (n > 0.57) return n > 0.66 ? [150, 130, 90] : [70, 140, 70]; return [34 + n * 30, 90 + n * 40, 180 + n * 30]; };
   return (x, y) => { const n = fbm(x * 0.08 + seed, y * 0.11 + seed); const k = p.type === 'ice' ? Math.abs(y - 64) > 50 : false; return k ? [250, 252, 255] : n > 0.6 ? c[1] : [c[0][0] * (0.9 + n * 0.2), c[0][1] * (0.9 + n * 0.2), c[0][2] * (0.9 + n * 0.2)]; };
 }
+// ---------- Space stations: one in every system, for trading, repairs and ship upgrades ----------
+const STATION_DEF = {
+  vesk: { name: 'Vesk Waystation', eco: 'frontier' }, orrin: { name: 'Lantern Exchange', eco: 'trade' }, tessaly: { name: 'Tessaly Haven', eco: 'agri' },
+  kael: { name: 'Kael Salvage Relay', eco: 'salvage' }, cinder: { name: 'Cinder Forge', eco: 'industry' }, nimbra: { name: 'Nimbra Spire', eco: 'research' }, sol: { name: 'Sol Gateway', eco: 'core' },
+};
+const ECON = {
+  frontier: { label: 'Frontier outpost', note: 'Pays well for food and ore. Tech is a little pricey out here.', pay: { food: 1.35, ore: 1.15 }, charge: { tech: 1.15 } },
+  trade: { label: 'Trade hub', note: 'Fair prices on everything, and the cheapest Warp Cells around.', pay: { all: 1.05 }, charge: { all: 0.92, tech: 0.85 } },
+  agri: { label: 'Farming station', note: 'Cheap food. Pays well for minerals and metal.', pay: { mineral: 1.5, metal: 1.2 }, charge: { food: 0.6 } },
+  salvage: { label: 'Salvage relay', note: 'Cheap repairs and metal parts. Pays well for scrap.', pay: { scrap: 1.7, metal: 1.15 }, charge: { metal: 0.8 }, repair: 0.6 },
+  industry: { label: 'Industrial forge', note: 'Pays well for ore. Cheap metal parts.', pay: { ore: 1.45 }, charge: { metal: 0.75 } },
+  research: { label: 'Research spire', note: 'Pays well for crystals and specimens. Cheap tech and ship upgrades.', pay: { crystal: 1.45, food: 1.1 }, charge: { tech: 0.8 }, mods: 0.85 },
+  core: { label: 'Core worlds gateway', note: 'Everything costs more here, but it pays top credits for what you bring.', pay: { all: 1.25 }, charge: { all: 1.2 }, repair: 1.3 },
+};
+const VALUE = { soil: 1, basalt: 1, dune: 1, ashsand: 1, redrock: 1, snow: 1, ice: 1, salt: 2, obsidian: 4, magma: 5, stalk: 2, planks: 2, rod: 2, cap: 3, frostleaf: 2, goldleaf: 2, meat: 6, steak: 14, roast: 8,
+  scrap: 8, hull: 14, lumite: 10, ferro: 6, crystal: 12, solarite: 26, cryolite: 28, ingot: 16, frame: 42, wire: 18, lens: 30, circuit: 46, plating: 20, glass: 4, brick: 3, cell: 60, cryocell: 140, warpcell: 240, patch: 90 };
+const CAT = { ore: 'lumite ferro solarite cryolite', crystal: 'crystal lens', mineral: 'salt obsidian magma basalt redrock', metal: 'ingot frame wire plating hull', tech: 'circuit cell cryocell warpcell patch', food: 'meat steak roast cap', scrap: 'scrap' };
+const catOf = id => { for (const k in CAT) if (CAT[k].split(' ').includes(id)) return k; return 'bulk'; };
+const ecoMul = (eco, side, id) => { const E = ECON[eco][side]; return (E[catOf(id)] || 1) * (E.all || 1); };
+const sellPrice = (st, id) => Math.max(1, Math.floor(VALUE[id] * 0.7 * ecoMul(st.eco, 'pay', id) * st.jit));   // what the station pays you
+const buyPrice = (st, id) => Math.ceil(VALUE[id] * 1.3 * ecoMul(st.eco, 'charge', id) / st.jit);                // what it charges you
+const STOCK = { frontier: ['cell', 'patch', 'steak', 'ingot', 'wire', 'lumite'], trade: ['cell', 'cryocell', 'warpcell', 'patch', 'ingot', 'circuit', 'lens', 'steak'], agri: ['steak', 'roast', 'cap', 'cell', 'patch', 'planks'],
+  salvage: ['patch', 'scrap', 'hull', 'ingot', 'frame', 'wire', 'plating'], industry: ['ingot', 'frame', 'plating', 'wire', 'ferro', 'lumite', 'patch', 'cell'], research: ['circuit', 'lens', 'cryocell', 'warpcell', 'cell', 'crystal', 'patch'],
+  core: ['warpcell', 'cryocell', 'circuit', 'frame', 'patch', 'steak', 'solarite', 'cryolite'] };
+const STATIONS = {};
+function makeStationModel() {
+  const G = new THREE.Group(), M = (c, e) => new THREE.MeshLambertMaterial({ color: c, emissive: e || 0 });
+  const white = M(0xd8dee8), pale = M(0xaab2c0), dark = M(0x3a404c), orange = M(0xff7a2f), blue = M(0x24408a, 0x0a1430);
+  const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7dffd8).multiplyScalar(1.8) }), warm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc070).multiplyScalar(1.6) });
+  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0, p = G) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); p.add(o); return o; };
+  const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  add(new THREE.CylinderGeometry(13, 13, 64, 18), white, 0, 0, 0, Math.PI / 2);                      // the hub, along z
+  add(new THREE.CylinderGeometry(13, 6, 14, 18), pale, 0, 0, -39, Math.PI / 2);
+  for (const z of [-18, 4, 22]) add(new THREE.CylinderGeometry(13.6, 13.6, 2.2, 18), orange, 0, 0, z, Math.PI / 2);
+  // docking bay at the front (+z): a lit frame you fly into
+  add(B(34, 4, 12), dark, 0, 11, 37); add(B(34, 4, 12), dark, 0, -11, 37); add(B(4, 26, 12), dark, -15, 0, 37); add(B(4, 26, 12), dark, 15, 0, 37);
+  add(B(26, 18, 0.6), new THREE.MeshBasicMaterial({ color: 0x0c2a30 }), 0, 0, 31.5);
+  for (let i = 0; i < 6; i++) { add(B(30, 0.6, 0.6), glow, 0, -8.6 + i * 3.44, 43.2); }
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) add(B(1.4, 1.4, 1.4), i % 2 ? warm : glow, s * 15, 13.5, 33 + i * 3);
+  // the habitat ring on four spokes, turning slowly
+  const ring = new THREE.Group(); G.add(ring);
+  add(new THREE.TorusGeometry(58, 6.5, 10, 48), white, 0, 0, 0, 0, 0, 0, ring);
+  add(new THREE.TorusGeometry(58, 6.8, 4, 48), dark, 0, 0, 0, 0, 0, 0, ring).scale.set(1, 1, 0.25);
+  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; add(B(3, 46, 3), pale, Math.cos(a) * 34, Math.sin(a) * 34, 0, 0, 0, a - Math.PI / 2, ring); }
+  for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; add(B(2.4, 1.2, 1.2), k % 3 ? warm : glow, Math.cos(a) * 58, Math.sin(a) * 58, 6.9, 0, 0, a, ring); }
+  // solar wings at the back and a radio mast
+  for (const s of [-1, 1]) { add(B(4, 4, 10), dark, s * 22, 0, -30); add(B(70, 0.8, 22), blue, s * 60, 0, -30); for (let i = 1; i < 5; i++) add(B(0.8, 1, 22.4), pale, s * (25 + i * 14), 0, -30); }
+  add(B(1.2, 40, 1.2), pale, 0, 30, -12); add(B(4, 4, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff5050).multiplyScalar(2) }), 0, 51, -12);
+  return { G, ring };
+}
+function makeStation(sys, G, L, sun, sr) {
+  const def = STATION_DEF[sys]; if (!def) return null;
+  const R = seededRng('station:' + sys); let pos = null;
+  for (let t = 0; t < 200 && !pos; t++) {
+    const p = new THREE.Vector3(-500 + (R() - 0.5) * 1400 * (1 + t / 50), 350 + (R() - 0.5) * 500, 1500 + (R() - 0.5) * 900 * (1 + t / 50));
+    if (L.every(P => P.pos.distanceTo(p) > P.r + 420) && p.distanceTo(sun) > sr * 2 + 600) pos = p;
+  }
+  pos = pos || new THREE.Vector3(-600, 900, 1700);
+  const { G: m, ring } = makeStationModel(); m.position.copy(pos); m.lookAt(SYS_ENTRY.x * 0.3, 300, SYS_ENTRY.z); G.add(m);
+  const bay = new THREE.Vector3(0, 0, 1).applyQuaternion(m.quaternion);
+  return (STATIONS[sys] = { sys, name: def.name, eco: def.eco, pos, r: 70, model: m, ring, bay, jit: 0.94 + R() * 0.12 });
+}
 // the landable generated worlds of each system: painted from their own colours and spread around the sun, clear of the gates
 function genPaint(c) {
   const sd = (c.seed % 1000) / 10;
@@ -3307,6 +3393,7 @@ function genPaint(c) {
   return paintFor({ type: c.look, cols: c.cols }, sd);
 }
 function placeWorlds(sys, G, L, sun, sr = 160) {
+  const st = makeStation(sys, G, L, sun, sr);
   const R = seededRng('layout:' + sys);
   for (const [k] of WORLD_LIST[sys] || []) {
     const key = sys + '.' + k, c = PLANET_CFG[key], r = WORLDS[key].r; let pos = null;
@@ -3315,6 +3402,7 @@ function placeWorlds(sys, G, L, sun, sr = 160) {
       const xz = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
       if (L.some(P => xz(P.pos, p) < P.r + r + 380) || xz(p, sun) < r + sr * 2 + 800 || p.distanceTo(SYS_ENTRY) < r + 600) continue;
       if (Math.abs(Math.hypot(p.x, p.z) - 2700) < r + 420 && Math.abs(p.y - 380) < r + 420) continue;
+      if ((st && p.distanceTo(st.pos) < r + 500) || p.length() + r > 5900) continue;
       pos = p;
     }
     if (!pos) pos = new THREE.Vector3((R() - 0.5) * 8000, 1800 + R() * 600, -1500 + (R() - 0.5) * 6000);
@@ -3342,9 +3430,10 @@ function setSystem(id) {
   const d = SYSDEF[id]; spaceSun.color.setHex(d.light || 0xfff0dd); spaceSun.position.set(...d.sun).normalize();
 }
 // jumping: the galaxy map calls this once you pick a star in range
-const JUMP_RANGE = 2100;
+let JUMP_RANGE = 2100;
 function startJump(id) {
-  const f = flight; f.warp = { t: 0, to: id }; f.pulse = true; SND.launch(); toast('Hyperdrive spooling up. Course set for ' + SYSDEF[id].name);
+  if (hullDown()) { toast('Hull breached: the hyperdrive is offline until you repair', 'warn'); return; }
+  const f = flight; f.warp = { t: 0, to: id }; f.pulse = true; SND.launch(); damageShip(4); toast('Hyperdrive spooling up. Course set for ' + SYSDEF[id].name);
 }
 function arriveSystem(id) {
   fadeThen(() => {
@@ -3415,6 +3504,121 @@ function buildGates(id) {
   SYS_GATES[id] = list;
 }
 buildGates('vesk');
+// ---- credits, hull and ship upgrades
+let credits = saved && saved.cr ? saved.cr : 0;
+const discovered = new Set(saved && saved.disc ? saved.disc : []);
+const crPill = document.getElementById('crPill');
+function addCredits(n, why) { credits = Math.max(0, credits + n); updateCr(); if (why) toast(why + (n > 0 ? ' +' : ' ') + n.toLocaleString() + ' cr'); }
+function updateCr() { crPill.hidden = credits <= 0; crPill.textContent = credits.toLocaleString() + ' cr'; }
+const MODS = [
+  { id: 'hull', name: 'Hull plating', max: 3, info: l => 'Max hull ' + (100 + 50 * l) + '%', cost: [[600, { ingot: 6 }], [1500, { frame: 3, ingot: 6 }], [3500, { frame: 4, solarite: 6 }]] },
+  { id: 'thrust', name: 'Thruster tuning', max: 3, info: l => 'Cruising speed +' + 20 * l + '%', cost: [[500, { wire: 4 }], [1200, { circuit: 2, wire: 4 }], [3000, { circuit: 4, cryolite: 4 }]] },
+  { id: 'pulse', name: 'Pulse drive coils', max: 3, info: l => 'Pulse drive speed +' + 30 * l + '%', cost: [[700, { lumite: 8 }], [1800, { circuit: 3, lens: 2 }], [4000, { solarite: 6, cryolite: 6 }]] },
+  { id: 'fuel', name: 'Efficient launch thrusters', max: 2, info: l => 'Take-off uses ' + (25 - 6 * l) + '% launch fuel', cost: [[600, { cell: 2 }], [1600, { cryocell: 2 }]] },
+  { id: 'warp', name: 'Hyperdrive tuning', max: 2, info: l => 'Hyperdrive range ' + (2100 + 700 * l).toLocaleString() + ' ly', cost: [[2000, { warpcell: 1, circuit: 2 }], [5000, { warpcell: 2, solarite: 4, cryolite: 4 }]] },
+  { id: 'scan', name: 'Planet scanner', max: 1, info: l => l ? 'The star system map shows each world\'s biomes, weather and wildlife' : 'Not fitted', cost: [[900, { lens: 2, circuit: 1 }]] },
+];
+const PAINTS = [
+  { id: 'explorer', name: 'Explorer', c: [0xe8ecf2, 0xcfd5de, 0xff7a2f, 0x343b47] }, { id: 'crimson', name: 'Crimson', c: [0xb8282e, 0xe8e0d8, 0xf2c14a, 0x2a2228] },
+  { id: 'midnight', name: 'Midnight', c: [0x2e3440, 0x48505e, 0x3fe0c8, 0x14181e] }, { id: 'desert', name: 'Dune Runner', c: [0xd8bf8e, 0xb8946a, 0xd85a2a, 0x4a3a2c] },
+  { id: 'arctic', name: 'Arctic', c: [0xf4f8ff, 0xa8c8e8, 0x3a8ae0, 0x2a3a50] }, { id: 'verdant', name: 'Verdant', c: [0x3e8a4e, 0xe6e2c8, 0xe8b830, 0x1e2c22] },
+];
+ship.hull = 100; ship.mods = {}; ship.paint = 'explorer';
+if (saved && saved.ship) { if (saved.ship.hull != null) ship.hull = saved.ship.hull; Object.assign(ship.mods, saved.ship.mods || {}); if (saved.ship.paint) ship.paint = saved.ship.paint; }
+const modL = id => ship.mods[id] || 0;
+const maxHull = () => 100 + 50 * modL('hull');
+const launchCost = () => 25 - 6 * modL('fuel');
+function applyMods() {
+  JUMP_RANGE = 2100 + 700 * modL('warp');
+  const P = PAINTS.find(p => p.id === ship.paint) || PAINTS[0], m = shipModel.userData.mats;
+  if (m) { m.WHITE.color.setHex(P.c[0]); m.PALE.color.setHex(P.c[1]); m.ORANGE.color.setHex(P.c[2]); m.DARK.color.setHex(P.c[3]); }
+}
+function damageShip(n, why) {
+  if (CREATIVE) return; const was = ship.hull; ship.hull = Math.max(0, ship.hull - n);
+  if (ship.hull <= 0 && was > 0) toast('Hull breached! The pulse drive, warp and gates are offline until you repair. Fly to a station or use a Hull Patch', 'warn');
+  else if (ship.hull < 30 && was >= 30) toast('Hull integrity low: ' + Math.round(ship.hull) + '%. Repair at a station or use a Hull Patch', 'warn');
+  else if (why) toast(why + ' Hull ' + Math.round(ship.hull) + '%', 'warn');
+}
+const hullDown = () => !CREATIVE && ship.hull <= 0;
+// ---- docking
+const nearStation = () => { const st = STATIONS[SYS]; return st && st.pos.distanceTo(flight.pos) < 420 ? st : null; };
+let docked = null, stTab = 'trade';
+function dock(st) {
+  const f = flight; if (fading || docked) return;
+  f.pulse = false; f.charge = 0; f.auto = false; f.warpTo = null; f.speed = 0; f.throttle = 0; SND.thump();
+  fadeThen(() => {
+    docked = st; f.pos.copy(st.pos).addScaledVector(st.bay, st.r + 20);
+    if (!done.has('dock:' + st.sys)) { done.add('dock:' + st.sys); addCredits(st.sys === 'vesk' ? 250 : 120, 'Docking bonus: first visit to ' + st.name); }
+    running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('station'); renderStation(); SND.goal(); save();
+  });
+}
+function undock() {
+  const st = docked, f = flight; if (!st) return; docked = null;
+  f.pos.copy(st.pos).addScaledVector(st.bay, st.r + 70); f.q.setFromRotationMatrix(new THREE.Matrix4().lookAt(f.pos, f.pos.clone().add(st.bay), new THREE.Vector3(0, 1, 0)));
+  f.speed = 30; f.throttle = 0.3; f.camFrom = null; save(); resume(); toast('Undocked from ' + st.name + '. Safe travels');
+}
+document.getElementById('undockBtn').onclick = undock;
+document.querySelectorAll('#stTabs .tab').forEach(b => (b.onclick = () => { stTab = b.dataset.t; renderStation(); }));
+const stBody = document.getElementById('stBody');
+function costText(cr, mats) { return cr.toLocaleString() + ' cr' + Object.entries(mats || {}).map(([k, n]) => ' · ' + n + ' ' + ITEMS[k].name).join(''); }
+const canPay = (cr, mats) => credits >= cr && Object.entries(mats || {}).every(([k, n]) => count(k) >= n);
+function pay(cr, mats) { addCredits(-cr); for (const [k, n] of Object.entries(mats || {})) removeItem(k, n); }
+function stRow(icon, name, sub, buttons) {
+  const row = document.createElement('div'); row.className = 'part'; row.innerHTML = (icon ? iconImg(icon, 'sw') : '<div class="sw"></div>') + `<div class="info"><div class="name">${name}</div><div class="prog">${sub}</div></div>`;
+  for (const [label, ok, fn, id] of buttons) { const b = document.createElement('button'); b.textContent = label; b.disabled = !ok; if (id) b.id = id; b.onclick = () => { fn(); renderStation(); save(); }; row.appendChild(b); }
+  stBody.appendChild(row); return row;
+}
+function renderStation() {
+  const st = docked; if (!st) return; const E = ECON[st.eco];
+  document.getElementById('stTitle').innerHTML = st.name.replace(/ (\S+)$/, ' <span>$1</span>');
+  document.getElementById('stLog').textContent = 'Docked · ' + SYSDEF[st.sys].name + ' system · ' + E.label;
+  document.getElementById('stNote').textContent = E.note;
+  document.getElementById('stBar').innerHTML = '<b>' + credits.toLocaleString() + ' cr</b><span>Hull ' + Math.round(ship.hull) + ' / ' + maxHull() + '%</span><span>Launch fuel ' + Math.round(ship.fuel) + '%</span>';
+  document.querySelectorAll('#stTabs .tab').forEach(b => b.classList.toggle('on', b.dataset.t === stTab));
+  stBody.innerHTML = '';
+  const h2 = t => { const e = document.createElement('h2'); e.textContent = t; stBody.appendChild(e); };
+  if (stTab === 'trade') {
+    h2('Sell from your backpack');
+    const have = [...new Set(slots.filter(Boolean).map(s => s.id))].filter(id => VALUE[id]);
+    if (!have.length) { const p = document.createElement('p'); p.textContent = 'Nothing this station will buy. Ore, crystals, metal parts, food and tech all sell.'; stBody.appendChild(p); }
+    for (const id of have) { const pr = sellPrice(st, id), n = count(id); stRow(id, ITEMS[id].name + ' · ' + pr + ' cr each', 'You have ' + n + (ecoMul(st.eco, 'pay', id) > 1.01 ? ' · in demand here' : ''), [['Sell 1', n > 0, () => { removeItem(id, 1); addCredits(pr); SND.craft(); }, 'sell-' + id], ['Sell all', n > 1, () => { const k = count(id); removeItem(id, k); addCredits(pr * k); SND.craft(); }]]); }
+    h2('Buy');
+    for (const id of STOCK[st.eco]) { const pr = buyPrice(st, id); stRow(id, ITEMS[id].name + ' · ' + pr + ' cr', 'You have ' + count(id) + (ecoMul(st.eco, 'charge', id) < 0.99 ? ' · cheap here' : ''), [['Buy 1', credits >= pr, () => { if (addItem(id, 1)) { addCredits(-pr); SND.craft(); } }, 'buy-' + id], ['Buy 5', credits >= pr * 5, () => { if (addItem(id, 5)) { addCredits(-pr * 5); SND.craft(); } }]]); }
+  } else if (stTab === 'repair') {
+    const rm = ECON[st.eco].repair || 1, miss = Math.max(0, maxHull() - ship.hull), rc = Math.ceil(miss * 3 * rm), fm = Math.max(0, 100 - ship.fuel), fc = Math.ceil(fm * 2.5 * rm);
+    h2('Repairs and refuelling');
+    stRow('patch', 'Repair hull', miss ? Math.round(ship.hull) + '% of ' + maxHull() + '% · ' + rc.toLocaleString() + ' cr' : 'Hull is in perfect shape', [['Repair', miss > 0 && credits >= rc, () => { addCredits(-rc); ship.hull = maxHull(); SND.craft(); toast('Hull repaired'); }, 'repairBtn']]);
+    stRow('cell', 'Refuel launch thrusters', fm ? Math.round(ship.fuel) + '% · ' + fc.toLocaleString() + ' cr to fill' : 'Tanks are full', [['Refuel', fm > 0 && credits >= fc, () => { addCredits(-fc); ship.fuel = 100; SND.craft(); toast('Launch fuel 100%'); }]]);
+    const p = document.createElement('p'); p.textContent = 'Your hull takes damage when you bounce off worlds you can\'t land on and from rough jumps. At 0% the pulse drive, warp and gates shut down until it is repaired.'; stBody.appendChild(p);
+  } else if (stTab === 'mods') {
+    h2('Ship upgrades');
+    const dm = ECON[st.eco].mods || 1;
+    for (const M of MODS) {
+      const l = modL(M.id), full = l >= M.max, c = full ? null : [Math.ceil(M.cost[l][0] * dm), M.cost[l][1]];
+      stRow(null, M.name + ' · level ' + l + ' of ' + M.max, 'Now: ' + M.info(l) + (full ? '' : '<br>Next: ' + M.info(l + 1) + ' · ' + costText(c[0], c[1])),
+        [[full ? 'Maxed' : 'Install', !full && canPay(c[0], c[1]), () => { pay(c[0], c[1]); ship.mods[M.id] = l + 1; if (M.id === 'hull') ship.hull += 50; applyMods(); SND.goal(); toast(M.name + ' upgraded: ' + M.info(l + 1)); }, 'mod-' + M.id]]);
+    }
+  } else if (stTab === 'paint') {
+    h2('Paint shop · 250 cr per scheme');
+    for (const P of PAINTS) {
+      const row = stRow(null, P.name + (P.id === ship.paint ? ' · on your ship now' : ''), '', [[P.id === ship.paint ? 'Current' : 'Paint', P.id !== ship.paint && credits >= 250, () => { addCredits(-250); ship.paint = P.id; applyMods(); SND.craft(); toast('Your ship now wears the ' + P.name + ' scheme'); }, 'paint-' + P.id]]);
+      row.querySelector('.sw').outerHTML = '<div class="sw swatch">' + P.c.map(c => '<i style="background:#' + c.toString(16).padStart(6, '0') + '"></i>').join('') + '</div>';
+    }
+  }
+}
+screens.station = document.getElementById('stationScreen');
+applyMods(); updateCr();
+// first sight of a new species earns a small bounty from the galactic survey
+let discT = 0;
+function checkDiscoveries(dt) {
+  if ((discT -= dt) > 0 || flight.on) return; discT = 0.5;
+  for (const c of creatures) {
+    if (!c.alive || !c.mesh.visible || c.pos.distanceTo(player.pos) > 12) continue;
+    const nm = c.sp ? c.sp.name : c.kind === 'mite' ? 'Duskmite' : 'Grazer', key = (GENW ? PLANET : PBASE === 'home' ? 'home' : PLANET) + ':' + nm;
+    if (discovered.has(key)) continue; discovered.add(key);
+    if (!CREATIVE) addCredits(GENW ? 60 : 30, 'New species catalogued: ' + nm + '.');
+  }
+}
 const gateName = to => 'Gate · ' + SYSDEF[to].name;
 let destSys = saved && saved.dest && SYSDEF[saved.dest] ? saved.dest : null;
 function nextGate() { if (!destSys || destSys === SYS) return null; const r = gateRoute(SYS, destSys); return r ? SYS_GATES[SYS].find(g => g.to === r[1]) : null; }
@@ -3432,6 +3636,7 @@ function warpTargetOf(b) {
   return { point: b.pos.clone().addScaledVector(out, b.gate ? 140 : b.r + 260), name: b.name, gate: b.gate };
 }
 function startWarp(b) {
+  if (hullDown()) { toast('Hull breached: warp is offline. Repair at a station or use a Hull Patch', 'warn'); flight.auto = false; return; }
   const f = flight; if (f.warp || fading) return;
   if (b.pos.distanceTo(f.pos) < (b.gate ? 400 : b.r + 450)) { toast('Already close to ' + b.name); return; }
   const Wt = Object.assign(warpTargetOf(b), { phase: 'align', t: 0, legs: [] });
@@ -3472,7 +3677,8 @@ function updateWarpTo(dt) {
 function gateJump(gt) {
   const f = flight;
   if (!ship.hyper && !CREATIVE) { toast('Gates need a Hyperdrive Core in your ship to lock on. Build one at the Assembler and install it'); f.auto = false; return; }
-  if (fading || f.gating) return; f.gating = true; SND.launch(); toast('Jumping to ' + SYSDEF[gt.to].name + '...');
+  if (hullDown()) { toast('Hull breached: the gate can\'t lock on to a ship this damaged. Repair first', 'warn'); f.auto = false; return; }
+  if (fading || f.gating) return; f.gating = true; SND.launch(); toast('Jumping to ' + SYSDEF[gt.to].name + '...'); damageShip(1);
   const from = SYS;
   fadeThen(() => {
     setSystem(gt.to); const back = SYS_GATES[SYS].find(g => g.to === from) || SYS_GATES[SYS][0];
@@ -3487,6 +3693,7 @@ function gateJump(gt) {
 function nearGate() { return (SYS_GATES[SYS] || []).find(g => g.pos.distanceTo(flight.pos) < 450); }
 // Use / right-click in space: jump if you're at a gate, otherwise warp to your waypoint
 function spaceUse() {
+  const st = nearStation(); if (st) { dock(st); return; }
   const g = nearGate(); if (g) { gateJump(g); return; }
   const b = wpBody(); if (b) { startWarp(b); return; }
   toast('Set a waypoint first (star system map' + (IS_TOUCH ? '' : ', or point and press T') + '), then ' + (IS_TOUCH ? 'tap Use' : 'right-click') + ' to warp to it');
@@ -3539,7 +3746,7 @@ function arriveFromSpace() {
     : PLANET === 'ashfall' ? 'Ashfall: a red desert world of dunes and flat-topped mesas. Golden Solarite glints in the red rock. Dust storms roll in fast and your suit runs a little hot here, so you get hungry sooner.'
     : 'Rime: a small ice moon. One snowy island sits in a frozen sea, and blue Cryolite crystals glow in the rock. It is bitterly cold, so your suit burns through food fast. Bring plenty to eat and build a fire.';
   const pb = document.getElementById('playBtn');
-  pb.addEventListener('click', () => { if (!arrived) { arrived = true; toast('Atmosphere entry over ' + PCFG.name + '. Fly low over the landing zone and ' + (IS_TOUCH ? 'tap Use' : 'right-click') + ' to land'); if (PLANET !== 'home') complete(PLANET); } });
+  pb.addEventListener('click', () => { if (!arrived) { arrived = true; toast('Atmosphere entry over ' + PCFG.name + '. Fly low over the landing zone and ' + (IS_TOUCH ? 'tap Use' : 'right-click') + ' to land'); if (PLANET !== 'home') { if (!done.has(PLANET) && !CREATIVE) addCredits(GENW ? 200 : 100, 'Discovery uploaded: ' + PCFG.name + '.'); complete(PLANET); } } });
 }
 let arrived = false;
 function leaveSpace() {
@@ -3553,14 +3760,15 @@ function leaveSpace() {
 }
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
 function updateFlight(dt) {
+  if (flight.space) for (const k in STATIONS) if (STATIONS[k].sys === SYS) STATIONS[k].ring.rotation.z += dt * 0.06;
   if (flight.autoWait > 0) flight.autoWait -= dt; else if (flight.space && flight.auto && !flight.warpTo && !flight.warp && !fading && !flight.gating) autopilotStep();
   const f = flight, thrust = keys.has('KeyW') || keys.has('Space'), brake = keys.has('KeyS');
   const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || mouseDown;
   if (f.landed && !f.rise) {
     f.mx = f.my = 0;
     if (keys.has('Space') || (IS_TOUCH && thrust)) {
-      if (!CREATIVE && ship.fuel < 25) { if ((f.warnT -= dt) <= 0) { toast('Launch fuel too low. Hold a Lumite Fuel Cell and right-click the ship', 'warn'); f.warnT = 4; } }
-      else { if (!CREATIVE) ship.fuel -= 25; f.rise = 0.0001; SND.launch(); toast('Launch thrusters firing'); }
+      if (!CREATIVE && ship.fuel < launchCost()) { if ((f.warnT -= dt) <= 0) { toast('Launch fuel too low. Hold a Lumite Fuel Cell and right-click the ship', 'warn'); f.warnT = 4; } }
+      else { if (!CREATIVE) ship.fuel -= launchCost(); f.rise = 0.0001; SND.launch(); toast('Launch thrusters firing'); }
     }
   } else if (f.rise) {
     // take off: lift straight up on the pods
@@ -3588,8 +3796,9 @@ function updateFlight(dt) {
     if (thrust) f.throttle = Math.min(1, f.throttle + 0.7 * dt); if (brake) f.throttle = Math.max(0, f.throttle - 0.9 * dt);
     // pulse drive in space: hold boost to charge, keep holding to cruise between worlds
     const nearWorld = PLANETS.some(P => P.pos.distanceTo(f.pos) < P.r + 120);
-    if (f.space && boost && !nearWorld) { f.charge += dt; if (f.charge > 1 && !f.pulse) { f.pulse = true; } } else { f.charge = 0; f.pulse = false; }
-    const target = f.space ? (f.pulse ? 900 : (20 + f.throttle * 110) * (boost ? 2 : 1)) : (8 + f.throttle * 34) * (boost ? 2.1 : 1);
+    if (f.space && boost && hullDown()) { if ((f.warnT -= dt) <= 0) { toast('Hull breached: the pulse drive is offline. Repair at a station or use a Hull Patch', 'warn'); f.warnT = 5; } }
+    else if (f.space && boost && !nearWorld) { f.charge += dt; if (f.charge > 1 && !f.pulse) { f.pulse = true; } } else { f.charge = 0; f.pulse = false; }
+    const target = f.space ? (f.pulse ? 900 * (1 + 0.3 * modL('pulse')) : (20 + f.throttle * 110) * (boost ? 2 : 1) * (1 + 0.2 * modL('thrust'))) : (8 + f.throttle * 34) * (boost ? 2.1 : 1) * (1 + 0.12 * modL('thrust'));
     f.speed += (target - f.speed) * Math.min(1, dt * (f.pulse ? 0.8 : 1.6));
     if (f.warp) {   // hyperdrive: spool up, tear into the jump, then come out in the new system
       f.pulse = true; f.charge = 0; f.speed = Math.min(2600, f.speed + dt * 900);
@@ -3613,6 +3822,8 @@ function updateFlight(dt) {
       if (Math.hypot(dx, dz) > 30000) { const want = Math.atan2(dx, dz); const cur = new THREE.Euler().setFromQuaternion(f.q, 'YXZ'); f.q.slerp(_q.setFromEuler(_e.set(cur.x, want, 0, 'YXZ')), Math.min(1, dt * 0.8)); if (f.bumpT <= 0) { toast(PCFG.far); f.bumpT = 4; } }
       if (f.pos.y > 150) enterSpace();
     } else {
+      const st = STATIONS[SYS];
+      if (st && !f.warp && !docked) { const d = st.pos.distanceTo(f.pos); if (d < st.r + 8) { if (_v.copy(f.pos).sub(st.pos).normalize().dot(st.bay) > 0.55 || f.speed < 60) dock(st); else { const out = f.pos.clone().sub(st.pos).normalize(); f.pos.copy(st.pos).addScaledVector(out, st.r + 14); f.speed = 10; damageShip(6, 'You scraped the station.'); } } }
       if (!f.warp) for (const P of PLANETS) {
         const d = P.pos.distanceTo(f.pos);
         if (d < P.r + 25) {
@@ -3620,10 +3831,10 @@ function updateFlight(dt) {
           if (P.key === PLANET) { leaveSpace(); break; }
           if (P.key) { travelTo(P); break; }
           const out = f.pos.clone().sub(P.pos).normalize(); f.pos.copy(P.pos).addScaledVector(out, P.r + 30); f.escape = { dir: out, t: 2 }; f.pulse = false; f.charge = 0;
-          if (f.bumpT <= 0) { toast(P.msg || 'Scans find nowhere safe to land on ' + P.name); f.bumpT = 6; }
+          if (f.bumpT <= 0) { toast(P.msg || 'Scans find nowhere safe to land on ' + P.name); f.bumpT = 6; damageShip(10); }
         }
       }
-      if (f.pos.length() > 5200) { f.pos.setLength(5200); f.pulse = false; }
+      if (f.pos.length() > 6600) { f.pos.setLength(6600); f.pulse = false; }
     }
   }
   // the ship model follows, with flames from the engines
@@ -3655,7 +3866,7 @@ function flightHUD() {
   if (f.space && f.warp) return 'HYPERDRIVE · Jumping to ' + SYSDEF[f.warp.to].name;
   if (f.space && f.warpTo) return (f.warpTo.phase === 'align' ? 'ALIGNING · ' : 'WARP · ') + f.warpTo.name + (f.auto ? ' · AUTOPILOT' : '');
   if (f.space && f.auto) return 'AUTOPILOT · ' + Math.round(f.speed) + ' u/s';
-  if (f.space) return (f.pulse ? 'PULSE DRIVE · ' : f.charge > 0 ? 'Charging pulse · ' : 'Space · ') + Math.round(f.speed) + ' u/s';
+  if (f.space) return (f.pulse ? 'PULSE DRIVE · ' : f.charge > 0 ? 'Charging pulse · ' : 'Space · ') + Math.round(f.speed) + ' u/s · Hull ' + Math.round(ship.hull) + '%';
   return 'Starship · ' + Math.round(f.speed) + ' u/s · Alt ' + Math.max(0, Math.round(f.pos.y - colTop(Math.floor(f.pos.x), Math.floor(f.pos.z)))) + ' · Fuel ' + fuel;
 }
 
@@ -4530,9 +4741,20 @@ function spaceBodies() {
   const d = SYSDEF[SYS], out = PLANETS.map(P => ({ name: P.key === 'home' ? 'Your world' : P.name === 'the gas giant' ? 'Gas giant' : P.name.replace(/^the /, 'The '), pos: P.pos, r: P.r, col: P.col || '#cccccc', land: !!P.key }));
   out.push({ name: d.name + (d.sun2 ? ' (twin suns)' : ' (sun)'), pos: _sunV.set(...d.sun).clone(), r: d.sr, col: d.css, sun: true });
   for (const g of SYS_GATES[SYS] || []) out.push({ name: gateName(g.to), pos: g.pos, r: 40, col: '#6ff0ff', gate: true, to: g.to });
+  const st = STATIONS[SYS]; if (st) out.push({ name: st.name, pos: st.pos, r: st.r, col: '#7dffcf', station: true });
   return out;
 }
 const wpBody = () => waypoint && waypoint.sys === SYS ? spaceBodies().find(b => b.name === waypoint.name) : null;
+// the Planet scanner upgrade adds a survey of each landable world to the star system map
+function scanText(b) {
+  if (b.station) return 'Station: trade, repairs and ship upgrades. Fly into the lit docking bay, or ' + (IS_TOUCH ? 'tap Use' : 'right-click') + ' nearby. ';
+  const P = PLANETS.find(P => P.pos === b.pos); if (!P || !P.key || P.key === 'earth') return '';
+  const c = PLANET_CFG[P.key];
+  if (!modL('scan')) return (c.label || 'Landing zone') + '. Fit a Planet scanner at a station for a full survey. ';
+  if (!WORLDS[P.key]) return { home: 'Survey: islands, glowcap forests, savanna, fungal jungle, crystal barrens. Acid storms. ', ashfall: 'Survey: dunes, salt flats, volcanic fields, rust canyons. Dust storms, Solarite. ', rime: 'Survey: snow isles, glaciers, frost forest, thermal vents. Ice storms, Cryolite. ' }[P.key] || '';
+  const names = c.biomes.map((id, i) => { const nl = BIOME_LIB[id].names || GEN_BNAMES[id]; return nl ? nl[(c.seed >>> (i * 3)) % nl.length] : BIOME_LIB[id].name; });
+  return 'Survey: ' + c.label.toLowerCase() + '. ' + names.join(', ') + '. Weather: ' + c.storm + 's. Wildlife: ' + Math.max(2, Math.min(6, Math.round(5 * c.life))) + ' species. Hunger ×' + c.hunger + '. ' + (done.has(P.key) ? 'Visited. ' : '');
+}
 function setWaypoint(name) { waypoint = name ? { sys: SYS, name } : null; if (name) toast('Waypoint set: ' + name); }
 const fmtSpace = d => d >= 1000 ? (d / 1000).toFixed(1) + 'k km' : Math.round(d) + ' km';
 const spaceHud = document.createElement('canvas'); spaceHud.id = 'spaceHud'; spaceHud.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'; document.getElementById('hud').prepend(spaceHud);
@@ -4855,12 +5077,13 @@ function drawMap() {
       label(x, y + r + 18, nm, here ? 'You are here' : P.key === 'earth' ? 'Home · fly in to land' : P.key ? (done.has(P.key) || P.key === 'home' ? 'Landing zone · visited' : 'Landing zone') : 'No landing', here ? '#5ff0d0' : P.key === 'earth' ? '#ff9b3d' : '#e8f4f2');
       if (here) { g.strokeStyle = '#5ff0d0'; g.lineWidth = 2; g.globalAlpha = 0.4 + pulse * 0.6; g.beginPath(); g.arc(x, y, r + 9 + pulse * 5, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
     }
+    { const st = STATIONS[SYS]; if (st) { const [x, y] = S(st.pos.x, st.pos.z); g.strokeStyle = '#7dffcf'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.stroke(); g.fillStyle = '#7dffcf'; g.fillRect(x - 2, y - 11, 4, 22); g.fillRect(x - 11, y - 2, 22, 4); label(x, y + 26, st.name, 'Station · trade, repairs, upgrades', '#7dffcf'); } }
     const wpb = wpBody(), selB = spaceBodies().find(b => b.name === MAP.selBody);
     for (const [b, c] of [[wpb, '#ff9b3d'], [selB, '#5ff0d0']]) if (b) { const [x, y] = S(b.pos.x, b.pos.z), r = Math.max(5, b.r * v.k) + 14; g.strokeStyle = c; g.lineWidth = 2; g.setLineDash(c === '#5ff0d0' ? [4, 4] : []); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); if (c === '#ff9b3d') { g.font = '700 12px "Chakra Petch", sans-serif'; g.fillStyle = c; g.textAlign = 'center'; g.fillText('◆ waypoint', x, y - r - 8); } }
     if (flight.on && flight.space && wpb) { const [x0, y0] = S(flight.pos.x, flight.pos.z), [x1, y1] = S(wpb.pos.x, wpb.pos.z); g.strokeStyle = 'rgba(255,155,61,0.6)'; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]); }
     const wbtn = document.getElementById('mapWp'); wbtn.textContent = selB && wpb && selB.name === wpb.name ? 'Clear waypoint' : 'Set waypoint'; wbtn.disabled = !selB;
     if (flight.on && flight.space) { const [x, y] = S(flight.pos.x, flight.pos.z); _hd.set(0, 0, -1).applyQuaternion(flight.q); drawArrow(g, x, y, Math.atan2(_hd.x, -_hd.z), '#5ff0d0', 8); label(x, y + 24, 'Your ship', '', '#5ff0d0'); }
-    if (selB) info.textContent = selB.name + (flight.on && flight.space ? ' · ' + fmtSpace(Math.max(0, selB.pos.distanceTo(flight.pos) - selB.r)) + ' away' : '') + '. ' + (wpb && selB.name === wpb.name ? 'This is your waypoint.' : 'Set it as your waypoint to see it on your compass and screen in space.');
+    if (selB) info.textContent = selB.name + (flight.on && flight.space ? ' · ' + fmtSpace(Math.max(0, selB.pos.distanceTo(flight.pos) - selB.r)) + ' away' : '') + '. ' + scanText(selB) + (wpb && selB.name === wpb.name ? 'This is your waypoint.' : 'Set it as your waypoint to see it on your compass and screen in space.');
     else { const nl = PLANETS.filter(P => P.key && P.key !== 'earth').length, nv = PLANETS.filter(P => P.key && done.has(P.key)).length;
       info.textContent = 'The ' + (SYS === 'vesk' ? SYSTEM_NAME : SYSDEF[SYS].name) + ' system: ' + PLANETS.length + ' worlds, ' + nl + ' with landing zones (' + nv + ' visited). ' + (SYS === 'sol' ? 'Fly into Earth, the blue world, to come home. ' : '') + 'Fly into any world with a landing zone to land there. Drag to look around.'; }
   } else {
@@ -4970,7 +5193,7 @@ function frame(now) {
   stateEl.textContent = flight.on ? flightHUD() : player.flying ? 'Flying' : player.riding ? player.riding.name + ' · Fuel ' + (CREATIVE ? '∞' : Math.round(player.riding.fuel) + '%') : player.pos.y + 0.7 < WATER_SURF ? 'Swimming' : player.food <= 0 ? 'Starving' : player.grounded ? 'On foot' : 'Airborne';
   if (nameTimer > 0) { nameTimer -= dt; if (nameTimer <= 0) itemNameEl.style.opacity = 0; }
   beacon.material.opacity = 0.2 + Math.sin(now / 500) * 0.08;
-  updatePolish(dt); SND.update(dt); updateCompass();
+  updatePolish(dt); SND.update(dt); updateCompass(); if (running) checkDiscoveries(dt);
   { const vp = flight.on ? flight.pos : player.pos, inSp = flight.on && flight.space; MOTES.update(dt, inSp ? '' : biomeAt(vp.x, vp.z).name, daylight, inSp ? 0 : 1 - Math.pow(0.8, 15 - lightAt(0, Math.floor(vp.x), Math.max(0, Math.min(H - 1, Math.floor(vp.y + 1))), Math.floor(vp.z), 15)), weather.state === 'storm', inSp); }
   if ((biomeT -= dt) <= 0) {   // which biome you are in, with a note when you cross into a new one
     biomeT = 0.5; const inSpace = flight.on && flight.space, vp = flight.on ? flight.pos : player.pos, bio = biomeAt(vp.x, vp.z);
@@ -4993,7 +5216,7 @@ renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 let castT = 0; const _sunW = new THREE.Vector3();
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer' || c.kind === 'flyer').forEach(c => { const p = landSpot(12, 45, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 2 + rand() * 4; });
-window.__game = { chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
+window.__game = { station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
