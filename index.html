@@ -336,11 +336,89 @@ const PLANET_CFG = {
   rime: { name: 'Rime', storm: 'ice storm', stormHit: 'the ice storm', horizon: 0x98bed6, mid: 0x5a84a8, top: 0x111d3a, stormHor: 0x8696ac, rain: 0xf2faff, grazer: 0xd4e2ec, plates: 0x98c4e6, hunger: 1.5, edgeY: 8, edgeB: ICE,
     noLand: 'The sea ice out here is too thin. Land on the island', far: 'Nothing but frozen sea out here. Turning back' },
 };
+// ---------- Generated worlds: every star system has at least 8 bodies you can land on ----------
+// Each one is built from an archetype plus its own seed: terrain biomes, sky, weather, plant and ground colours, creatures and ores.
+const ARCH = {
+  lush:     { label: 'Lush world', base: 'home', sea: 'water', biomes: ['meadow', 'jungle', 'savanna', 'isles'], sky: [0x6f9fb0, 0x3f7aa0, 0x10284a, 0x5a6a3a], storm: ['acid storm', 'acid rain'], rain: 0xc8ff6a, hunger: 1, life: 1.1, ore3: CRYSTAL,
+    tint: { f: [-90, -30, 1, 1], g: [-90, 40, 0.9, 1], r: [-20, 20, 1, 1] }, look: 'terra', land: [70, 150, 90], seaC: [40, 100, 170], desc: 'rolling green meadows, glowcap forests and warm shallow seas. Plenty to eat and plenty of life.' },
+  jungle:   { label: 'Jungle world', base: 'home', sea: 'water', biomes: ['jungle', 'swamp', 'meadow', 'highlands'], sky: [0x7aa890, 0x3f8070, 0x0f2a30, 0x4a6a3a], storm: ['monsoon', 'the monsoon'], rain: 0xbfe8ff, hunger: 1.05, life: 1.25, ore3: CRYSTAL,
+    tint: { f: [-100, -60, 1.1, 0.95], g: [-60, 20, 0.9, 0.95], r: [-20, 20, 1, 1] }, look: 'terra', land: [50, 130, 60], seaC: [40, 110, 130], desc: 'steaming jungle, misty swamps and jagged green highlands. Monsoons sweep through often.' },
+  ocean:    { label: 'Ocean world', base: 'home', sea: 'water', biomes: ['isles', 'swamp', 'meadow', 'highlands'], sky: [0x78b0d0, 0x3a80b8, 0x0c2448, 0x4a6a7a], storm: ['squall', 'the squall'], rain: 0xd8f0ff, hunger: 1, life: 0.9, ore3: CRYSTAL, hOff: -3,
+    tint: { f: [-60, 20, 1, 1], g: [-100, 30, 0.9, 1.05], r: [-20, 20, 1, 1] }, look: 'terra', land: [90, 160, 100], seaC: [30, 90, 170], landFrac: 0.63, desc: 'a world of open sea and scattered islands. Bring a Hover Skiff.' },
+  savanna:  { label: 'Savanna world', base: 'home', sea: 'water', biomes: ['savanna', 'meadow', 'canyons', 'highlands'], sky: [0xc8b080, 0x8a8a70, 0x1a2440, 0x8a7040], storm: ['dust storm', 'the dust storm'], rain: 0xffe0a8, hunger: 1.05, life: 1.2, ore3: SOLARITE,
+    tint: { f: [-130, -90, 1, 1.05], g: [-40, 40, 0.9, 1.05], r: [-20, 20, 1, 1] }, look: 'terra', land: [190, 160, 80], seaC: [50, 110, 150], desc: 'golden grasslands under a wide sky, with red canyons and herds on the move.' },
+  fungal:   { label: 'Fungal world', base: 'home', sea: 'water', biomes: ['jungle', 'swamp', 'meadow', 'spires'], sky: [0xa890c0, 0x705a98, 0x1c1030, 0x6a4a7a], storm: ['spore storm', 'the spore storm'], rain: 0xe0a0ff, hunger: 1.1, life: 1.15, ore3: CRYSTAL,
+    tint: { f: [100, 170, 1.05, 1], g: [20, 90, 0.9, 1], r: [-20, 40, 1, 1] }, look: 'terra', land: [150, 80, 170], seaC: [60, 70, 140], desc: 'towering fungus forests and glowing spore swamps. The air sparkles with drifting spores.' },
+  toxic:    { label: 'Toxic world', base: 'home', sea: 'water', biomes: ['swamp', 'jungle', 'spires', 'craters'], sky: [0xa8b860, 0x6a7a40, 0x1a2010, 0x8a9a30], storm: ['toxic storm', 'toxic rain'], rain: 0xd8ff40, hunger: 1.2, life: 0.9, ore3: CRYSTAL, water: [0.75, 0.95, 0.35],
+    tint: { f: [-150, -115, 1.2, 1.05], g: [-140, -90, 0.8, 0.9], r: [-40, 0, 0.8, 0.95] }, look: 'terra', land: [150, 170, 60], seaC: [120, 140, 40], desc: 'sickly yellow-green marshes under a hazy sky. Toxic storms roll in and burn through your suit.' },
+  desert:   { label: 'Desert world', base: 'ashfall', sea: 'dry', biomes: ['dunesG', 'mesas', 'salt', 'canyons'], sky: [0xd8a070, 0xa86a50, 0x2e1a26, 0x9a6236], storm: ['sandstorm', 'the sandstorm'], rain: 0xffcf92, hunger: 1.15, life: 0.8, ore3: SOLARITE,
+    tint: { f: [-30, 30, 1, 1], g: [-25, 25, 1, 1], r: [-20, 20, 1, 1] }, look: 'rock', cols: [[214, 160, 100], [170, 110, 70]], desc: 'endless dunes, flat-topped mesas and blinding salt flats. Sandstorms come fast.' },
+  scorched: { label: 'Scorched world', base: 'ashfall', sea: 'dry', biomes: ['volcanic', 'dunesG', 'salt', 'mesas'], sky: [0xe0a060, 0xb06030, 0x301008, 0xa05a20], storm: ['firestorm', 'the firestorm'], rain: 0xffb070, hunger: 1.4, life: 0.45, ore3: SOLARITE,
+    tint: { f: [-20, 20, 0.8, 0.9], g: [0, 25, 1.1, 1.05], r: [-10, 20, 1, 0.9] }, look: 'lava', cols: [[200, 120, 60], [255, 150, 60]], desc: 'baked by its sun. Everything is hot rock, glassy salt and lava. Your suit works hard here.' },
+  volcanic: { label: 'Volcanic world', base: 'ashfall', sea: 'dry', biomes: ['volcanic', 'craters', 'canyons', 'spires'], sky: [0x8a4a3a, 0x5a2a2a, 0x1a0a10, 0x6a3020], storm: ['ash storm', 'falling ash'], rain: 0xff9a60, hunger: 1.3, life: 0.6, ore3: SOLARITE,
+    tint: { f: [-20, 20, 0.8, 0.9], g: [-15, 10, 0.8, 0.7], r: [-10, 10, 0.9, 0.8] }, look: 'lava', cols: [[50, 30, 28], [255, 120, 40]], desc: 'black glass plains, smoking craters and rivers of magma. Ash storms blot out the sun.' },
+  frozen:   { label: 'Frozen world', base: 'rime', sea: 'ice', biomes: ['snow', 'glacier', 'frost', 'highlands'], sky: [0xa8c8e0, 0x6a90b8, 0x111d3a, 0x8696ac], storm: ['blizzard', 'the blizzard'], rain: 0xf2faff, hunger: 1.45, life: 0.8, ore3: CRYOLITE,
+    tint: { f: [-40, 40, 0.9, 1], g: [-30, 30, 0.6, 1.05], r: [-20, 20, 0.9, 1] }, look: 'ice', cols: [[230, 240, 250], [160, 196, 230]], desc: 'snowfields, blue glaciers and frost forests on a frozen sea. Bitterly cold, so eat well.' },
+  tundra:   { label: 'Tundra world', base: 'rime', sea: 'ice', biomes: ['snow', 'thermal', 'frost', 'meadow'], sky: [0x98b8c8, 0x5a8098, 0x14202e, 0x7a8a98], storm: ['ice storm', 'the ice storm'], rain: 0xeaf6ff, hunger: 1.3, life: 0.95, ore3: CRYOLITE,
+    tint: { f: [-80, 0, 0.8, 0.95], g: [-30, 30, 0.7, 1], r: [-20, 20, 0.9, 1] }, look: 'ice', cols: [[200, 215, 225], [110, 140, 150]], desc: 'cold mossy plains with steaming thermal vents between the snowfields.' },
+  crystal:  { label: 'Crystal world', base: 'ashfall', sea: 'dry', biomes: ['barrens', 'spires', 'salt', 'craters'], sky: [0xb0a8e0, 0x7a70b8, 0x1a1440, 0x7a6aa8], storm: ['shard storm', 'flying shards'], rain: 0xd8c8ff, hunger: 1.1, life: 0.7, ore3: CRYSTAL,
+    tint: { f: [60, 120, 1, 1], g: [-60, 60, 0.7, 1.05], r: [-30, 60, 1, 1] }, look: 'rock', cols: [[180, 170, 230], [120, 110, 190]], desc: 'fields of singing crystal and tall stone spires. Shard storms whip fragments through the air.' },
+  barren:   { label: 'Barren moon', base: 'ashfall', sea: 'dry', biomes: ['craters', 'highlands', 'spires', 'dunesG'], sky: [0x7a7a88, 0x404050, 0x06080e, 0x5a5a68], storm: ['radiation storm', 'radiation'], rain: 0xe0f0a0, hunger: 1.2, life: 0.35, ore3: CRYSTAL,
+    tint: { f: [-20, 20, 0.6, 0.9], g: [-20, 20, 0.2, 0.95], r: [-10, 10, 0.4, 1] }, look: 'rock', cols: [[150, 148, 144], [100, 98, 96]], desc: 'grey dust, craters and broken peaks under a black sky. Very little lives here.' },
+};
+// star system -> its landable bodies [key suffix, name, archetype, radius in space]
+const WORLD_LIST = {
+  vesk: [['verd', 'Verdance', 'lush', 300], ['mire', 'Mirewell', 'toxic', 240], ['shard', 'Cobalt Reach', 'crystal', 200], ['hollow', 'Hollow', 'barren', 130], ['lode', 'Emberlode', 'volcanic', 220]],
+  orrin: [['glass', 'Glasswing', 'frozen', 220], ['tallow', 'Tallow', 'barren', 160], ['wick', 'Wick', 'volcanic', 190], ['lumen', 'Lumen', 'crystal', 240], ['taper', 'Taper', 'savanna', 300], ['sconce', 'Sconce', 'fungal', 260], ['gleam', 'Gleam', 'ocean', 340], ['ashwick', 'Ashwick', 'desert', 230]],
+  tessaly: [['drift', 'Drift', 'barren', 130], ['shoal', 'Shoal', 'ocean', 330], ['fenn', 'Fennmoor', 'jungle', 290], ['dun', 'Dunmere', 'desert', 260], ['pale', 'Pale', 'frozen', 200], ['bramble', 'Bramble', 'lush', 280], ['gloam', 'Gloam', 'fungal', 240], ['brine', 'Brinemark', 'scorched', 180]],
+  kael: [['k4', 'Kael-4', 'ocean', 420], ['k2', 'Kael-2', 'volcanic', 210], ['k1', 'Kael-1', 'scorched', 170], ['k3', 'Kael-3', 'lush', 300], ['k5', 'Kael-5', 'toxic', 260], ['k7', 'Kael-7', 'frozen', 220], ['k8', 'Kael-8', 'barren', 140], ['k9', 'Kael-9', 'tundra', 240]],
+  cinder: [['ember', 'Ember', 'volcanic', 300], ['soot', 'Soot', 'barren', 240], ['clinker', 'Clinker', 'scorched', 200], ['flint', 'Flint', 'crystal', 190], ['smolder', 'Smolder', 'toxic', 250], ['hearth', 'Hearth', 'savanna', 290], ['char', 'Char', 'desert', 220], ['tinder', 'Tinder', 'jungle', 270]],
+  nimbra: [['n1', 'Nimbra I', 'scorched', 200], ['wisp', 'Wisp', 'frozen', 150], ['azure', 'Azure', 'ocean', 340], ['veil', 'Veil', 'crystal', 230], ['mistral', 'Mistral', 'tundra', 260], ['glimmer', 'Glimmer', 'fungal', 250], ['sable', 'Sable', 'barren', 160], ['n2', 'Nimbra II', 'lush', 300]],
+  sol: [['moon', 'the Moon', 'barren', 140], ['mars', 'Mars', 'desert', 280], ['mercury', 'Mercury', 'scorched', 150], ['venus', 'Venus', 'toxic', 330], ['europa', 'Europa', 'frozen', 160], ['ganymede', 'Ganymede', 'tundra', 200], ['callisto', 'Callisto', 'barren', 190], ['titan', 'Titan', 'toxic', 210]],
+};
+const WORLDS = {};
+for (const sys in WORLD_LIST) WORLD_LIST[sys].forEach(([k, name, arch, r], i) => (WORLDS[sys + '.' + k] = { key: sys + '.' + k, sys, name, arch, r, i }));
+const strHash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+function seededRng(s) { let a = typeof s === 'number' ? s : strHash(s); return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// hue (degrees), saturation and lightness changes for an [r,g,b] colour
+function hslShift(c, dh, sm, lm) {
+  let r = c[0] / 255, g = c[1] / 255, b = c[2] / 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let h = 0, s = 0, l = (mx + mn) / 2;
+  if (mx !== mn) { const d = mx - mn; s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6; }
+  h = ((h + dh / 360) % 1 + 1) % 1; s = Math.min(1, s * sm); l = Math.min(1, l * lm);
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q, f = t => { t = (t % 1 + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+  return s === 0 ? [l * 255, l * 255, l * 255].map(Math.round) : [f(h + 1 / 3), f(h), f(h - 1 / 3)].map(v => Math.round(v * 255));
+}
+const hexRGB = h => [(h >> 16) & 255, (h >> 8) & 255, h & 255], rgbHex = c => (c[0] << 16) | (c[1] << 8) | c[2];
+const cssRGB = c => '#' + rgbHex(c).toString(16).padStart(6, '0');
+function genCfg(key) {
+  const W0 = WORLDS[key], A = ARCH[W0.arch], R = seededRng('world:' + key), between = (a, b) => a + (b - a) * R();
+  const skyH = (R() - 0.5) * 50, sky = A.sky.map(h => rgbHex(hslShift(hexRGB(h), skyH, 0.85 + R() * 0.3, 0.92 + R() * 0.16)));
+  const t3 = t => [between(t[0], t[1]), t[2] * (0.9 + R() * 0.2), t[3] * (0.94 + R() * 0.1)];
+  const tint = { f: t3(A.tint.f), g: t3(A.tint.g), r: t3(A.tint.r) };
+  const land = A.land ? hslShift(A.land, tint.f[0] - (A.tint.f[0] + A.tint.f[1]) / 2, 1, 1) : null;
+  const grazer = rgbHex(hslShift([124, 143, 134], tint.f[0] + 40 * (R() - 0.5), 1.2, 1)), plates = rgbHex(hslShift([185, 201, 160], tint.g[0] + 60 * (R() - 0.5), 1, 1));
+  return {
+    key, name: W0.name, sys: W0.sys, arch: W0.arch, label: A.label, base: A.base, sea: A.sea, biomes: A.biomes, life: A.life, ore3: A.ore3, hOff: A.hOff || 0, water: A.water,
+    storm: A.storm[0], stormHit: A.storm[1], horizon: sky[0], mid: sky[1], top: sky[2], stormHor: sky[3], rain: A.rain, grazer, plates, hunger: A.hunger, edgeY: 0, edgeB: 0,
+    noLand: A.sea === 'water' ? 'You cannot land on water. Find dry ground' : 'Nowhere flat enough to land here. Try somewhere else', far: 'Nothing but wilderness out here. Turning back',
+    tint, gox: Math.floor(R() * 40000) - 20000, goz: Math.floor(R() * 40000) - 20000, seed: strHash(key),
+    desc: W0.name.replace(/^the /, 'The ') + ' is ' + A.label.toLowerCase().replace(/^(\w)/, 'a $1').replace(/^a ([aeiou])/, 'an $1') + ': ' + A.desc,
+    look: A.look, land, seaC: A.seaC, landFrac: A.landFrac || 0.55, cols: A.cols ? A.cols.map(c => hslShift(c, tint.g[0] * 0.6, 1, 1)) : null, css: cssRGB(land || hslShift(A.cols[0], tint.g[0] * 0.6, 1, 1)),
+  };
+}
+for (const k in WORLDS) PLANET_CFG[k] = genCfg(k);
 const PLANET_KEY = (() => { try { return localStorage.getItem('fnts-mode') === 'creative' ? 'fnts-planet-c' : 'fnts-planet'; } catch (e) { return 'fnts-planet'; } })();
 let PLANET = 'home'; try { PLANET = localStorage.getItem(PLANET_KEY) || 'home'; } catch (e) {}
 if (!PLANET_CFG[PLANET]) PLANET = 'home';
 const PCFG = PLANET_CFG[PLANET];
-const SEA_TOP = PLANET === 'ashfall' ? 9 : Math.ceil(WATER_SURF);   // the flat surface past the edge of the map
+const GENW = WORLDS[PLANET] ? PCFG : null;                 // set when you are on one of the generated worlds
+const PBASE = GENW ? GENW.base : PLANET;                    // which of the three original worlds this one sounds and behaves like
+const SEA = GENW ? GENW.sea : { home: 'water', ashfall: 'dry', rime: 'ice' }[PLANET];
+const HAS_WATER = SEA === 'water', SEA_ICE = SEA === 'ice';
+const WORLD_SYS = GENW ? GENW.sys : 'vesk';
+const GOX = GENW ? GENW.gox : 0, GOZ = GENW ? GENW.goz : 0;
+const ORE3 = GENW ? GENW.ore3 : PLANET === 'ashfall' ? SOLARITE : PLANET === 'rime' ? CRYOLITE : CRYSTAL;
+const SEA_TOP = GENW ? (SEA === 'dry' ? 1 : Math.ceil(WATER_SURF)) : PLANET === 'ashfall' ? 9 : Math.ceil(WATER_SURF);   // the flat surface past the edge of the map
 // The world is endless. Terrain is generated in 16x16 chunk columns the first time something looks at them.
 // The 288x288 middle (the area from earlier versions) is generated up front into 'core' so it stays exactly the same.
 const core = new Uint8Array(W * D * H);
@@ -447,16 +525,16 @@ function archHeight(x, z) {
 }
 // ---------- Biomes: far from the landing area each world breaks up into regions with their own land, ground, plants and creatures ----------
 // The 288x288 middle stays exactly as it was; biomes fade in over the next ~120 blocks past its edge.
-const ores = (x, y, z, b, rates) => { if (y > 1) { if (hash3(x - 33, y, z + 71) < rates[0]) return LUMITE; if (hash3(x + 101, y, z - 57) < rates[1]) return FERRO; if (rates[2] && hash3(x, y, z) < rates[2]) return PLANET === 'ashfall' ? SOLARITE : PLANET === 'rime' ? CRYOLITE : CRYSTAL; } return b; };
+const ores = (x, y, z, b, rates) => { if (y > 1) { if (hash3(x - 33, y, z + 71) < rates[0]) return LUMITE; if (hash3(x + 101, y, z - 57) < rates[1]) return FERRO; if (rates[2] && hash3(x, y, z) < rates[2]) return ORE3; } return b; };
 function layered(x, z, h, put, top, sub, subD, deep, rates, floor) {
-  const fl = floor || 0;
+  const fl = SEA_ICE ? floor || 0 : 0;
   for (let y = 0; y <= Math.max(h, fl); y++) {
     let b = y > h ? ICE : y === h ? top : y > h - subD ? sub : deep;
     if (b === deep && y < h - 1) b = ores(x, y, z, b, rates);
     put(y, b);
   }
 }
-const BIOMES = {
+const BIOME_SETS = {
   home: [
     { id: 'isles', name: 'Glowcap Isles', t: 0.38, m: 0.62, native: true },
     { id: 'savanna', name: 'Amber Savanna', t: 0.62, m: 0.38,
@@ -493,13 +571,58 @@ const BIOMES = {
       height: (x, z) => 8 + fbm(x * 0.04 + 5, z * 0.04 + 19) * 8,
       column: (x, z, h, put) => layered(x, z, h, put, h <= WATER ? ICE : hash2(x * 7, z * 3) < 0.02 ? MAGMA : fbm(x * 0.1 + 4, z * 0.1) > 0.62 ? BASALT : MOSS, SOIL, 2, BASALT, [0.04, 0.05, 0.06], WATER) },
   ],
-}[PLANET];
-const NATIVE = BIOMES.find(b => b.native);
+};
+// the biome library for generated worlds: the ones above plus more kinds of land
+const BIOME_LIB = {};
+for (const k in BIOME_SETS) for (const b of BIOME_SETS[k]) if (b.height) BIOME_LIB[b.id] = b;
+const GEN_BNAMES = { savanna: ['Grass Plains', 'Savanna', 'Golden Steppe', 'Tall Grass'], jungle: ['Jungle', 'Overgrowth', 'Canopy Forest', 'Giant Forest'], barrens: ['Crystal Barrens', 'Shard Fields', 'Glass Hills', 'Prism Wastes'],
+  salt: ['Salt Flats', 'Salt Pans', 'White Flats', 'Dry Lakebed'], volcanic: ['Volcanic Fields', 'Lava Plains', 'Smoking Hills', 'Obsidian Wastes'], canyons: ['Canyons', 'Rift Valleys', 'Badlands', 'Gorge Country'],
+  glacier: ['Glacier', 'Ice Sheet', 'Blue Ice', 'Frozen Shelf'], frost: ['Frost Forest', 'Rime Woods', 'White Woods', 'Ice Grove'], thermal: ['Thermal Vents', 'Geyser Basin', 'Hot Springs', 'Steam Fields'] };
+const lowTop = (h, top, low) => h <= WATER + 1 ? low : top;
+Object.assign(BIOME_LIB, {
+  meadow: { name: 'Meadows', names: ['Meadows', 'Rolling Hills', 'Green Downs', 'Lake Country'],
+    height: (x, z) => { let h = 9 + fbm(x * 0.02 + 3, z * 0.02 - 7) * 9 + (fbm(x * 0.08, z * 0.08) - 0.5) * 2; const l = fbm(x * 0.03 - 21, z * 0.03 + 5); if (l > 0.66) h = Math.min(h, WATER - 1 - (l - 0.66) * 24); return h; },
+    column: (x, z, h, put) => layered(x, z, h, put, lowTop(h, SEA_ICE && h > 14 ? SNOW : MOSS, DUNE), lowTop(h, SOIL, DUNE), 3, BASALT, [0.035, 0.06, 0.012], WATER) },
+  isles: { name: 'Archipelago', names: ['Archipelago', 'Scattered Isles', 'Coral Shallows', 'Island Chain'],
+    height: (x, z) => { const n = fbm(x * 0.018 + 100, z * 0.018 + 50) + (fbm(x * 0.07, z * 0.07) - 0.5) * 0.15, land = smoothstep(0.47, 0.6, n); let h = 3 + land * (5 + fbm(x * 0.055 + 20, z * 0.055) * 12); const pk = fbm(x * 0.03 + 60, z * 0.03 - 20); if (land > 0.8 && pk > 0.62) h += (pk - 0.62) * 70; return h; },
+    column: (x, z, h, put) => layered(x, z, h, put, lowTop(h, MOSS, DUNE), lowTop(h, SOIL, DUNE), 3, BASALT, [0.035, 0.06, 0.012], WATER) },
+  dunesG: { name: 'Dune Sea', names: ['Dune Sea', 'Sand Wastes', 'Shifting Dunes', 'Red Erg'],
+    height: (x, z) => { const big = fbm(x * 0.011 + 5, z * 0.011 - 9); return 10 + fbm(x * 0.035, z * 0.035) * 5 + Math.sin(x * 0.17 + fbm(x * 0.05, z * 0.05) * 6) * (1.1 + Math.max(0, 0.5 - big) * 6); },
+    column: (x, z, h, put) => layered(x, z, h, put, ASHSAND, ASHSAND, 4, REDROCK, [0.022, 0.05, 0.03]) },
+  mesas: { name: 'Mesa Country', names: ['Mesa Country', 'Tablelands', 'Butte Fields', 'High Mesas'],
+    height: (x, z) => { let h = 10 + fbm(x * 0.03, z * 0.03) * 3; const m = fbm(x * 0.04 + 40, z * 0.04 - 13); if (m > 0.57) h = Math.max(h, 18 + (m > 0.64 ? 6 : 0) + (m > 0.71 ? 7 : 0) + fbm(x * 0.2, z * 0.2) * 1.5); return h; },
+    column: (x, z, h, put) => { for (let y = 0; y <= h; y++) { let b = y === h ? (h < 15 ? ASHSAND : REDROCK) : y > h - 3 && h < 15 ? ASHSAND : y < 4 ? BASALT : y % 5 === 0 ? ASHSAND : REDROCK; if (b === REDROCK && y < h - 1) b = ores(x, y, z, b, [0.02, 0.07, 0.03]); put(y, b); } } },
+  snow: { name: 'Snowfields', names: ['Snowfields', 'White Plains', 'Drift Hills', 'Frozen Steppe'],
+    height: (x, z) => { let h = 6 + fbm(x * 0.03, z * 0.03) * 13 + Math.max(0, fbm(x * 0.015 + 7, z * 0.015) - 0.52) * 55; const lake = fbm(x * 0.03 + 90, z * 0.03 - 40); if (lake > 0.68 && h < 18) h = WATER; return h; },
+    column: (x, z, h, put) => layered(x, z, h, put, h <= WATER ? ICE : h > 25 ? BASALT : SNOW, BASALT, 1, BASALT, [0.03, 0.05, 0.04], WATER) },
+  swamp: { name: 'Marshland', names: ['Marshland', 'Mire', 'Bog Flats', 'Sunken Fen'],
+    height: (x, z) => WATER + (fbm(x * 0.04 + 8, z * 0.04) - 0.45) * 6 + Math.max(0, fbm(x * 0.015 - 3, z * 0.015 + 9) - 0.6) * 22,
+    column: (x, z, h, put) => layered(x, z, h, put, h <= WATER ? SOIL : hash2(x * 3 + 7, z * 5) < 0.35 ? MOSS : MYCEL, SOIL, 3, BASALT, [0.03, 0.05, 0.01], WATER) },
+  spires: { name: 'Stone Spires', names: ['Stone Spires', 'Needle Forest', 'Pillar Fields', 'Hoodoo Maze'],
+    height: (x, z) => { let h = 10 + fbm(x * 0.05, z * 0.05) * 3; const p = vnoise(x * 0.13 + 7, z * 0.13 - 3) * 0.7 + vnoise(x * 0.31, z * 0.31) * 0.3; if (p > 0.72) h += Math.min(26, (p - 0.72) * 150); return h; },
+    column: (x, z, h, put) => { for (let y = 0; y <= h; y++) { let b = y === h && h < 14 ? DUNE : y > h - 2 && h < 14 ? DUNE : (y >> 2) % 3 === 1 ? REDROCK : BASALT; if (b !== DUNE && y < h - 1 && y > 1) b = ores(x, y, z, b, [0.03, 0.05, 0.04]); put(y, b); } } },
+  craters: { name: 'Crater Fields', names: ['Crater Fields', 'Impact Plains', 'Pocked Barrens', 'Crater Basin'],
+    height: (x, z) => {
+      let h = 11 + fbm(x * 0.02, z * 0.02) * 4; const gx = Math.floor(x / 48), gz = Math.floor(z / 48);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const cx = (gx + i) * 48 + hash2(gx + i, gz + j) * 48, cz = (gz + j) * 48 + hash2(gz + j + 9, gx + i - 3) * 48, rad = 5 + hash2(gx + i + 40, gz + j - 70) * 17, d = Math.hypot(x - cx, z - cz);
+        if (d < rad) h -= (1 - (d / rad) ** 2) * rad * 0.42; else if (d < rad * 1.35) h += (1 - (d - rad) / (rad * 0.35)) * rad * 0.12;
+      }
+      return Math.max(2, h);
+    },
+    column: (x, z, h, put) => layered(x, z, h, put, DUNE, DUNE, 2, BASALT, [0.04, 0.06, 0.035]) },
+  highlands: { name: 'Highlands', names: ['Highlands', 'Broken Peaks', 'Ridge Country', 'Crag Range'],
+    height: (x, z) => { const n = 1 - Math.abs(fbm(x * 0.02 + 9, z * 0.02 - 9) * 2 - 1); return 10 + n * n * 28 + fbm(x * 0.08, z * 0.08) * 3; },
+    column: (x, z, h, put) => { const top = h > 31 ? SNOW : h > 21 || (GENW && GENW.life < 0.5) ? BASALT : h <= WATER + 1 ? DUNE : SEA_ICE ? SNOW : MOSS; layered(x, z, h, put, top, top === MOSS ? SOIL : top === DUNE ? DUNE : BASALT, 2, BASALT, [0.04, 0.07, 0.03], WATER); } },
+});
+const BIOMES = GENW ? GENW.biomes.map((id, i) => { const b = BIOME_LIB[id], nl = b.names || GEN_BNAMES[id], nm = nl ? nl[(GENW.seed >>> (i * 3)) % nl.length] : b.name; return Object.assign({}, b, { id, name: nm, t: [0.38, 0.62, 0.38, 0.62][i], m: [0.62, 0.62, 0.38, 0.38][i], native: false }); }) : BIOME_SETS[PLANET];
+const NATIVE = BIOMES.find(b => b.native) || BIOMES[0];
 let bmX = NaN, bmZ = NaN, bmW = null, bmTop = null;
 function biomeWeights(x, z) {
   if (x === bmX && z === bmZ) return bmW;
-  const out = Math.max(Math.abs(x + 0.5 - W / 2), Math.abs(z + 0.5 - D / 2)) - W / 2, k = smoothstep(0, 120, out);
-  const t = fbm(x * 0.0021 + 17, z * 0.0021 - 41), m = fbm(x * 0.0021 - 63, z * 0.0021 + 29);
+  const out = Math.max(Math.abs(x + 0.5 - W / 2), Math.abs(z + 0.5 - D / 2)) - W / 2, k = GENW ? 1 : smoothstep(0, 120, out);
+  const sc = GENW ? 0.0042 : 0.0021, X = x + GOX, Z = z + GOZ;
+  const t = fbm(X * sc + 17, Z * sc - 41), m = fbm(X * sc - 63, Z * sc + 29);
   let sum = 0; const w = BIOMES.map(b => { const d2 = (t - b.t) ** 2 + (m - b.m) ** 2, v = Math.exp(-d2 / 0.0032); sum += v; return v; });
   let best = 0;
   for (let i = 0; i < w.length; i++) { w[i] = (w[i] / sum) * k + (BIOMES[i].native ? 1 - k : 0); if (w[i] > w[best]) best = i; }
@@ -544,6 +667,30 @@ function decoBiome(bio, x, z, h, r, r2, put) {
       if (g === MOSS && r < 0.01) capTree(x, z, h, 4 + Math.floor(r2 * 3), 2, put);
       else if (r < 0.02 && h > WATER) crystals(1 + Math.floor(r2 * 2));
       break;
+    // generated-world biomes
+    case 'meadow': case 'isles':
+      if (g !== MOSS || h <= WATER + 1) break;
+      if (r < (bio.id === 'isles' ? 0.008 : 0.006)) capTree(x, z, h, 4 + Math.floor(r2 * 3), 2, put);
+      else if (r < 0.009) { put(x, h + 1, z, STALK, true); put(x, h + 2, z, GOLDLEAF, true); }
+      else if (r < 0.016) put(x, h + 1, z, CAP, true);
+      break;
+    case 'dunesG': if (g === ASHSAND && r < 0.003) { const t = 2 + Math.floor(r2 * 3); for (let y = 1; y <= t; y++) put(x, h + y, z, STALK, true); if (r2 < 0.5) put(x, h + t + 1, z, CAP, true); } break;
+    case 'mesas': if (h >= 18 && r < 0.003) crystals(1 + Math.floor(r2 * 2)); else if (h < 15 && r < 0.002) { put(x, h + 1, z, STALK, true); put(x, h + 2, z, STALK, true); } break;
+    case 'snow':
+      if (g === SNOW && r < 0.005) { const t = 3 + Math.floor(r2 * 5); for (let y = 1; y <= t; y++) put(x, h + y, z, ICE, true); }
+      else if (g === SNOW && r < 0.008) { const th = 3 + Math.floor(r2 * 3), top = h + th; for (let y = 1; y <= th; y++) put(x, h + y, z, STALK); [1, 1, 0].forEach((rd, i) => { for (let dx = -rd; dx <= rd; dx++) for (let dz = -rd; dz <= rd; dz++) put(x + dx, top - 1 + i, z + dz, FROSTLEAF, true); }); }
+      break;
+    case 'swamp':
+      if (h <= WATER || (g !== MOSS && g !== MYCEL)) break;
+      if (r < 0.014) { const th = 6 + Math.floor(r2 * 6), top = h + th; for (let y = 1; y <= th; y++) put(x, h + y, z, STALK); for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) put(x + dx, top + 1, z + dz, CAP, true); put(x, top + 2, z, CAP, true); }
+      else if (r < 0.03) put(x, h + 1, z, CAP, true);
+      break;
+    case 'spires': if (h > 18 && r < 0.03) crystals(1 + Math.floor(r2 * 2)); else if (g === DUNE && r < 0.004) crystals(1); break;
+    case 'craters':
+      if (r < 0.0025) { for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) { put(x + dx, h + 1, z + dz, BASALT, true); if (r2 < 0.4 && dx + dz === 0) put(x, h + 2, z, BASALT, true); } }
+      else if (r < 0.0045) crystals(1 + Math.floor(r2 * 2));
+      break;
+    case 'highlands': if (g === MOSS && r < 0.006) capTree(x, z, h, 4 + Math.floor(r2 * 3), 2, put); else if (g === SNOW && r < 0.004) { const t = 2 + Math.floor(r2 * 4); for (let y = 1; y <= t; y++) put(x, h + y, z, ICE, true); } break;
   }
 }
 const inOld = (x, z) => x >= OFF && z >= OFF && x < OFF + OLD && z < OFF + OLD;
@@ -553,7 +700,15 @@ function nativeHeight(x, z) {
   const a = archHeight(x, z);
   return inOld(x, z) ? Math.max(a, oldHeight(x - OFF, z - OFF)) : a;
 }
+// generated worlds: biome terrain everywhere (shifted by the world's own offset), flattened around the landing zone
+let GSPH = 12;
+function genRawHeight(x, z) {
+  const w = biomeWeights(x, z); let h = 0, ws = 0;
+  for (let i = 0; i < w.length; i++) if (w[i] > 0.003) { h += w[i] * BIOMES[i].height(x + GOX, z + GOZ); ws += w[i]; }
+  return h / ws + GENW.hOff;
+}
 function heightAt(x, z) {
+  if (GENW) { let h = genRawHeight(x, z); const d = Math.hypot(x - SPAWN.x, z - SPAWN.z); if (d < 13) { const k = smoothstep(5, 13, d); h = GSPH * (1 - k) + h * k; } return Math.max(1, Math.min(H - 8, Math.floor(h))); }
   if (x >= 0 && z >= 0 && x < W && z < D) return nativeHeight(x, z);   // the middle stays exactly as before
   const w = biomeWeights(x, z); let h = 0, ws = 0;
   for (let i = 0; i < w.length; i++) if (w[i] > 0.003) { h += w[i] * (BIOMES[i].native ? nativeHeight(x, z) : BIOMES[i].height(x, z)); ws += w[i]; }
@@ -576,6 +731,7 @@ function oldHeight(x, z) {
   return Math.min(H - 8, Math.floor(h));
 }
 function fillColumn(x, z, h, put) {
+  if (GENW) { biomeWeights(x, z); bmTop.column(x + GOX, z + GOZ, h, put); return; }
   if (!(x >= 0 && z >= 0 && x < W && z < D)) { biomeWeights(x, z); if (!bmTop.native) { bmTop.column(x, z, h, put); return; } }
   if (PLANET !== 'home') { alienColumn(x, z, h, put); return; }
   const old = inOld(x, z), hx = old ? x - OFF : x, hz = old ? z - OFF : z;   // the old island keeps its exact ore layout
@@ -593,7 +749,17 @@ function fillColumn(x, z, h, put) {
   }
 }
 const heights = new Int16Array(W * D);
-for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+// a generated world picks a landing zone on dry, fairly flat ground near the middle
+if (GENW) {
+  let best = null;
+  for (let r = 0; r < 600 && !best; r += 8) for (let a = 0, n = r ? Math.ceil(r / 6) : 1; a < n && !best; a++) {
+    const x = Math.round(W / 2 + Math.cos(a / n * Math.PI * 2) * r), z = Math.round(D / 2 + Math.sin(a / n * Math.PI * 2) * r), h = genRawHeight(x, z);
+    if ((SEA === 'water' ? h > WATER + 2 : SEA === 'ice' ? h > WATER : true) && h < 30 && Math.abs(genRawHeight(x + 6, z) - h) + Math.abs(genRawHeight(x, z + 6) - h) < 5) best = { x, z, h };
+  }
+  if (!best) best = { x: W / 2, z: D / 2, h: WATER + 3 };
+  SPAWN.x = best.x + 0.5; SPAWN.z = best.z + 0.5; GSPH = Math.max(best.h, SEA === 'dry' ? 2 : WATER + 2);
+}
+if (!GENW) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
   const h = heightAt(x, z); heights[x + z * W] = h;
   fillColumn(x, z, h, (y, b) => (core[cidx(x, y, z)] = b));
 }
@@ -629,7 +795,7 @@ function crystalCluster(x, z, tall) {
   setRaw(x, h + 1, z, CRYSTAL); if (tall) setRaw(x, h + 2, z, CRYSTAL);
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (rng() < 0.4 && heights[(x + dx) + (z + dz) * W] === h) setRaw(x + dx, h + 1, z + dz, CRYSTAL);
 }
-for (let i = 0; i < (PLANET === 'home' ? 26 : 26 * 9); i++) {
+if (!GENW) for (let i = 0; i < (PLANET === 'home' ? 26 : 26 * 9); i++) {
   const x = PLANET === 'home' ? OFF + 4 + Math.floor(rng() * (OLD - 8)) : 4 + Math.floor(rng() * (W - 8)), z = PLANET === 'home' ? OFF + 4 + Math.floor(rng() * (OLD - 8)) : 4 + Math.floor(rng() * (D - 8));
   const h = heights[x + z * W];
   if (h <= WATER + 1 || cget(x, h + 1, z) !== AIR || Math.hypot(x - CRATER.x, z - CRATER.z) < 9) continue;
@@ -638,7 +804,7 @@ for (let i = 0; i < (PLANET === 'home' ? 26 : 26 * 9); i++) {
 const spireTop = heights[SPIRE.x + SPIRE.z * W];
 if (PLANET === 'home') { setRaw(SPIRE.x, spireTop + 1, SPIRE.z, CRYSTAL); setRaw(SPIRE.x, spireTop + 2, SPIRE.z, CRYSTAL); setRaw(SPIRE.x, spireTop + 3, SPIRE.z, CRYSTAL); }
 // other worlds: dry stalks (some with a glowcap) and, on Rime, spikes of ice
-if (PLANET !== 'home') for (let i = 0; i < (PLANET === 'rime' ? 420 : 360); i++) {
+if (PLANET !== 'home' && !GENW) for (let i = 0; i < (PLANET === 'rime' ? 420 : 360); i++) {
   const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8)), h = heights[x + z * W];
   const ground = cget(x, h, z);
   if ((ground !== ASHSAND && ground !== SNOW) || cget(x, h + 1, z) !== AIR || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 9) continue;
@@ -680,11 +846,11 @@ if (PLANET === 'home') {
   }
 }
 // ---- chunks outside the core: same terrain functions, with trees, crystals and plants placed by hashing so any chunk can be made on its own
-const surfaceOf = (x, z, h) => { let b = AIR; fillColumn(x, z, h, (y, bb) => { if (y === Math.max(h, PLANET === 'rime' ? WATER : 0)) b = bb; }); return b; };
+const surfaceOf = (x, z, h) => { let b = AIR; fillColumn(x, z, h, (y, bb) => { if (y === Math.max(h, SEA_ICE ? WATER : 0)) b = bb; }); return b; };
 function genChunk(cx, cz) {
   const c = { b: new Uint8Array(CH * CH * H), sky: new Uint8Array(CH * CH * H), blk: new Uint8Array(CH * CH * H), top: new Int16Array(CH * CH).fill(-1), lit: false };
   const x0 = cx * CH, z0 = cz * CH;
-  if (x0 >= 0 && z0 >= 0 && x0 + CH <= W && z0 + CH <= D) {
+  if (!GENW && x0 >= 0 && z0 >= 0 && x0 + CH <= W && z0 + CH <= D) {
     for (let y = 0; y < H; y++) for (let lz = 0; lz < CH; lz++) { const src = cidx(x0, y, z0 + lz), dst = (lz << 4) + (y << 8); c.b.set(core.subarray(src, src + CH), dst); }
   } else {
     const hs = new Int16Array(36 * 36);   // heights with a 10-block margin for neighbouring trees
@@ -693,9 +859,9 @@ function genChunk(cx, cz) {
       fillColumn(x, z, h, (y, b) => { if (y >= 0 && y < H) c.b[lx + (lz << 4) + (y << 8)] = b; });
     }
     const put = (x, y, z, b, onlyAir) => { const lx = x - x0, lz = z - z0; if (lx < 0 || lz < 0 || lx >= CH || lz >= CH || y < 0 || y >= H) return; const i = lx + (lz << 4) + (y << 8); if (!onlyAir || c.b[i] === AIR) c.b[i] = b; };
-    const inCore = (x, z) => x >= 0 && z >= 0 && x < W && z < D;
+    const inCore = (x, z) => !GENW && x >= 0 && z >= 0 && x < W && z < D;
     for (let z = z0 - 3; z < z0 + CH + 3; z++) for (let x = x0 - 3; x < x0 + CH + 3; x++) {
-      if (inCore(x, z)) continue;
+      if (inCore(x, z) || (GENW && Math.hypot(x - SPAWN.x, z - SPAWN.z) < 12)) continue;
       const r = hash2(x * 7 + 11, z * 13 - 5);
       if (r > 0.04) continue;
       const h0 = heightAt(x, z), bio = biomeAt(x, z);
@@ -825,13 +991,16 @@ const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(16, 16, 10), new THREE.M
   const sp = []; for (let i = 0; i < 900; i++) { const u = rng() * 2 - 1, a = rng() * Math.PI * 2, y = Math.abs(u) * 0.85 + 0.15, r = Math.sqrt(1 - y * y); sp.push(Math.cos(a) * r * 560, y * 560, Math.sin(a) * r * 560); }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
   sky.add(new THREE.Points(sg, starMat));
+  const SR = GENW ? seededRng('sky:' + PLANET) : null;   // generated worlds each get their own big neighbour in the sky
   const giant = new THREE.Group(); giant.position.set(-260, 210, -380); sky.add(giant);
-  const pg = new THREE.SphereGeometry(90, 40, 24); const pc = []; const pa = new THREE.Color(0xe0a36b), pb = new THREE.Color(0xa45d5a);
+  let pa = new THREE.Color(0xe0a36b), pb = new THREE.Color(0xa45d5a);
+  if (SR) { const a = SR() * Math.PI * 2, el = 0.25 + SR() * 0.45; giant.position.set(Math.cos(a) * 470 * Math.cos(el), 470 * Math.sin(el), Math.sin(a) * 470 * Math.cos(el)); giant.lookAt(0, 0, 0); giant.scale.setScalar(0.45 + SR() * 0.8); const h = SR() * 360; pa = new THREE.Color(...hslShift([224, 163, 107], h, 0.6 + SR() * 0.6, 1).map(v => v / 255)); pb = new THREE.Color(...hslShift([164, 93, 90], h + 30, 0.8, 1).map(v => v / 255)); giant.visible = SR() < 0.75; }
+  const pg = new THREE.SphereGeometry(90, 40, 24); const pc = [];
   for (let i = 0; i < pg.attributes.position.count; i++) { const y = pg.attributes.position.getY(i) / 90; const c = pa.clone().lerp(pb, 0.5 + 0.5 * Math.sin(y * 11)); pc.push(c.r, c.g, c.b); }
   pg.setAttribute('color', new THREE.Float32BufferAttribute(pc, 3));
   giant.add(new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })));
   const ring = new THREE.Mesh(new THREE.RingGeometry(115, 170, 64), new THREE.MeshBasicMaterial({ color: 0xf1d3a8, side: THREE.DoubleSide, transparent: true, opacity: 0.45, fog: false, depthWrite: false }));
-  ring.rotation.x = Math.PI / 2.4; ring.rotation.y = 0.35; giant.add(ring);
+  ring.rotation.x = Math.PI / 2.4; ring.rotation.y = 0.35; giant.add(ring); if (SR) { ring.visible = SR() < 0.5; ring.rotation.y = SR() * 2; }
   const moon = (r, c, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 12), new THREE.MeshBasicMaterial({ color: c, fog: false })); m.position.set(x, y, z); sky.add(m); };
   moon(14, 0xd8e6ef, 320, 260, -260); moon(8, 0x9fe0d0, 380, 180, -150);
   sky.add(sunDisc);
@@ -852,7 +1021,9 @@ const waterCanvas = document.createElement('canvas'); waterCanvas.width = waterC
 const waterTex = new THREE.CanvasTexture(waterCanvas);
 waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(800, 800); waterTex.magFilter = THREE.NearestFilter;
 const waterMat = new THREE.MeshLambertMaterial({ map: waterTex, color: 0xffffff, transparent: true, opacity: 0.78, depthWrite: false });
-const waterHQ = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
+const WT = GENW && GENW.water ? GENW.water : [0.55, 0.85, 0.85];
+if (GENW && GENW.water) waterMat.color.setRGB(WT[0] * 1.4, WT[1] * 1.1, WT[2] * 1.4);
+const waterHQ = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, defines: { WTINT: 'vec3(' + WT.map(v => v.toFixed(3)).join(',') + ')' },
   uniforms: { map: { value: waterTex }, time: { value: 0 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, skyTop: { value: new THREE.Color() }, skyHor: { value: new THREE.Color() },
     light: { value: 1 }, fogColor: { value: new THREE.Color() }, fogNear: { value: 40 }, fogFar: { value: 115 } },
   vertexShader: 'varying vec3 vW; varying float vD; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }',
@@ -865,7 +1036,7 @@ const waterHQ = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       vec3 N = normalize(vec3(-g.x, 1.0, -g.y)), V = normalize(cameraPosition - vW), R = reflect(-V, N);
       float fres = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
       vec3 refl = mix(skyHor, skyTop, smoothstep(0.0, 0.6, R.y));
-      vec3 base = texture2D(map, p * 0.5 + vec2(time * 0.04, time * 0.025)).rgb * vec3(0.55, 0.85, 0.85) * light;
+      vec3 base = texture2D(map, p * 0.5 + vec2(time * 0.04, time * 0.025)).rgb * WTINT * light;
       float rs = max(dot(R, sunDir), 0.0);
       vec3 c = mix(base, refl, fres * 0.9) + sunCol * (pow(rs, 500.0) * 7.0 + pow(rs, 40.0) * 0.25);
       float a = mix(0.74, 0.97, fres);
@@ -879,6 +1050,7 @@ floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 3.98, D / 2); scene.a
 // other worlds: no open sea. Ashfall has open desert past the map, Rime a frozen sea
 if (PLANET === 'ashfall') { water.visible = false; floor.material.color.setHex(0xc06a44); floor.position.y = SEA_TOP - 0.03; }
 if (PLANET === 'rime') { water.visible = false; floor.material.color.setHex(0xa8d0ea); floor.position.y = SEA_TOP - 0.03; }
+if (GENW) { floor.position.y = 0.5; if (!HAS_WATER) water.visible = false; }
 
 // acid rain: streaks that follow the player during storms
 const RAIN_N = 1400;
@@ -905,12 +1077,18 @@ const actx = atlasCanvas.getContext('2d');
 const TILES = {}; let tileN = 0;
 const cl = v => Math.max(0, Math.min(255, Math.round(v)));
 const shade = (c, f) => [cl(c[0] * f), cl(c[1] * f), cl(c[2] * f)];
+const TINT_GROUP = {};
+'moss_top moss_side amber_top amber_side mycel_top mycel_side cap_top cap_side cap_under goldleaf stalk_side stalk_top'.split(' ').forEach(n => (TINT_GROUP[n] = 'f'));
+'dune ashsand salt soil'.split(' ').forEach(n => (TINT_GROUP[n] = 'g'));
+'basalt redrock obsidian'.split(' ').forEach(n => (TINT_GROUP[n] = 'r'));
 function makeTile(name, paint) {
   const i = tileN++; let s = (i + 7) * 7919 % 2147483647;
   const r = () => (s = s * 16807 % 2147483647) / 2147483647;
   const img = actx.createImageData(TILE, TILE);
   const t = { r, P(x, y, c, glow) { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= TILE || y >= TILE) return; const k = (y * TILE + x) * 4; img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = glow ? 247 : 255; } };
   paint(t);
+  const tg = GENW && TINT_GROUP[name];   // generated worlds recolour their plants, ground and rock
+  if (tg) { const [dh, sm, lm] = GENW.tint[tg]; for (let k = 0; k < img.data.length; k += 4) if (img.data[k + 3] === 255) { const c = hslShift([img.data[k], img.data[k + 1], img.data[k + 2]], dh, sm, lm); img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; } }
   const tmp = document.createElement('canvas'); tmp.width = tmp.height = TILE; tmp.getContext('2d').putImageData(img, 0, 0);
   const ox = (i % AN) * CELL, oy = Math.floor(i / AN) * CELL;
   actx.save(); actx.beginPath(); actx.rect(ox, oy, CELL, CELL); actx.clip();
@@ -1904,7 +2082,7 @@ function renderGoals() {
   goalTitleEl.textContent = ch4 ? 'Ch. 4 · The journey home' : ch3 ? 'Ch. 3 · Explore the stars' : ch2 ? 'Ch. 2 · Reach the stars' : 'Ch. 1 · Survive';
 }
 function complete(id) {
-  if (done.has(id) || CREATIVE) return; done.add(id); renderGoals(); const g = GOALS.find(g => g.id === id); toast('Logged: ' + g.text); SND.goal();
+  if (done.has(id) || CREATIVE) return; done.add(id); const g = GOALS.find(g => g.id === id); if (!g) { save(); return; } renderGoals(); toast('Logged: ' + g.text); SND.goal();
   if (id === 'pick') toast('New chapter: build your way to a starship. Look for rusty Ferrite ore');
   if (id === 'hyperdrive') setTimeout(() => toast('New chapter: the journey home. Install the Hyperdrive Core in your starship'), 3000);
   if (id === 'launch') setTimeout(() => toast('New chapter: explore the stars. Fly to Ashfall and Rime and land there'), 3500);
@@ -2074,7 +2252,7 @@ if (saved) {
 }
 function save() {
   try {
-    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : 'vesk', vs: [...visitedSys], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
+    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : WORLD_SYS, vs: [...visitedSys], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
@@ -2299,7 +2477,7 @@ function makeMite() {
 for (let i = 0; i < 5; i++) creatures.push(makeGrazer());
 for (let i = 0; i < 7; i++) creatures.push(makeMite());
 // ---- more species: each biome has its own animals (they only appear in the biomes they live in)
-const SPECIES = {
+const SPECIES_SETS = {
   home: [
     { name: 'Loper', body: 'loper', col: 0xd8a24a, acc: 0x7a4a20, biomes: ['savanna'], n: 4, hp: 3, walk: 2.2, flee: 7.5 },
     { name: 'Puffback', body: 'puff', col: 0xb070d8, glow: 0x7affd8, biomes: ['jungle'], n: 4, hp: 2, style: 'hop', meat: 1 },
@@ -2320,7 +2498,22 @@ const SPECIES = {
     { name: 'Vent Loper', body: 'loper', col: 0x3a7a6a, acc: 0x1c3c34, biomes: ['thermal'], n: 4, hp: 3, walk: 2.2, flee: 7.5 },
     { name: 'Steamwing', body: 'flyer', col: 0x60d8b8, acc: 0xd8fff2, biomes: ['thermal'], n: 3, hp: 2, meat: 1 },
   ],
-}[PLANET];
+};
+// generated worlds get their own species: body plans, names, colours and the biomes they live in all come from the world's seed
+function genSpecies() {
+  const R = seededRng('fauna:' + PLANET), pick = a => a[Math.floor(R() * a.length)], cap = w => w[0].toUpperCase() + w.slice(1);
+  const syl = ['ka', 'zo', 'vel', 'mur', 'ti', 'ash', 'ree', 'gor', 'lun', 'pex', 'dra', 'wi', 'sko', 'nab', 'or', 'qua', 'bel', 'thar', 'yi', 'cro', 'em', 'fen', 'sil', 'ux'];
+  const suf = { loper: ['Strider', 'Loper', 'Stilt', 'Runner'], puff: ['Puff', 'Hopper', 'Bobble', 'Fluff'], tusker: ['Horn', 'Tusker', 'Hulk', 'Ram'], flyer: ['Wing', 'Kite', 'Glider', 'Ray'], crawler: ['Crawler', 'Skitter', 'Beetle', 'Shellback'] };
+  const T = { loper: { hp: 3, walk: 2.2, flee: 7.5 }, puff: { hp: 2, style: 'hop', meat: 1 }, tusker: { hp: 9, style: 'tusk', meat: 4 }, flyer: { hp: 2, meat: 1 }, crawler: { hp: 4, meat: 2, walk: 1.4, flee: 5 } };
+  const bodies = ['loper', 'puff', 'tusker', 'flyer', 'crawler'].sort(() => R() - 0.5), n = Math.max(2, Math.min(6, Math.round(5 * GENW.life))), ids = BIOMES.map(b => b.id), out = [];
+  for (let i = 0; i < n; i++) {
+    const body = i < bodies.length ? bodies[i] : pick(bodies), hue = R() * 360, col = rgbHex(hslShift([170, 120, 90], hue, 0.6 + R() * 0.8, 0.7 + R() * 0.6)), acc = rgbHex(hslShift([220, 200, 150], hue + 120 + R() * 120, 0.8 + R() * 0.6, 0.8 + R() * 0.4));
+    const lives = [ids[i % ids.length]]; if (R() < 0.7) lives.push(pick(ids));
+    out.push(Object.assign({ name: cap(pick(syl) + pick(syl)) + ' ' + pick(suf[body]), body, col, acc, glow: acc, glowAcc: R() < 0.25, biomes: lives, n: body === 'tusker' ? 2 : 3 }, T[body]));
+  }
+  return out;
+}
+const SPECIES = GENW ? genSpecies() : SPECIES_SETS[PLANET];
 function makeAnimal(sp) {
   const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: sp.col, emissive: 0x000000 }), legs = [], wings = [];
   const accM = sp.glowAcc ? new THREE.MeshBasicMaterial({ color: sp.acc }) : sp.acc;
@@ -2347,6 +2540,12 @@ function makeAnimal(sp) {
     for (const sz of [-0.2, 0.2]) { const t = part(0.5, 0.1, 0.1, accM, 1.25, 0.82, sz, g); t.rotation.z = 0.5; part(0.07, 0.07, 0.07, eye, 1.2, 1.15, sz * 0.9, g); }
     for (const lx of [-0.5, 0.5]) for (const lz of [-0.32, 0.32]) { const l = limb(lx, 0.6, g); part(0.26, 0.6, 0.26, mat, 0, -0.3, 0, l); legs.push(l); }
     h = 1.75; hw = 0.7;
+  } else if (sp.body === 'crawler') { // a low, armoured six-legged crawler with feelers
+    body = part(1.0, 0.42, 0.78, mat, 0, 0.55, 0, g);
+    part(0.92, 0.16, 0.84, accM, -0.06, 0.82, 0, g); part(0.36, 0.3, 0.5, mat, 0.62, 0.52, 0, g);
+    for (const sz of [-0.12, 0.12]) { const a = part(0.04, 0.42, 0.04, accM, 0.84, 0.82, sz, g); a.rotation.z = -0.6; part(0.06, 0.06, 0.06, eye, 0.8, 0.6, sz * 1.4, g); }
+    for (const lx of [-0.34, 0, 0.34]) for (const lz of [-0.42, 0.42]) { const l = limb(lx, 0.45, g); l.position.z = lz; const leg = part(0.08, 0.45, 0.08, accM, 0, -0.2, 0, l); leg.rotation.x = lz > 0 ? -0.4 : 0.4; legs.push(l); }
+    h = 1.0; hw = 0.5;
   } else {                            // flyer: a gliding body with broad flapping wings
     body = part(0.8, 0.22, 0.3, mat, 0, 0, 0, g);
     part(0.24, 0.18, 0.22, mat, 0.48, 0.02, 0, g); part(0.4, 0.06, 0.1, accM, -0.55, 0, 0, g);
@@ -2358,7 +2557,7 @@ function makeAnimal(sp) {
   return { kind, sp, mesh: g, body, mat, legs, wings, pos: new THREE.Vector3(), vel: new THREE.Vector3(), hw, h, hp: sp.hp, maxHp: sp.hp, alive: false, respawnT: 1 + rand() * 6, yaw: 0, wanderT: 0, dir: null, fleeT: 0, angryT: 0, attackCD: 0, hurtT: 0, phase: rand() * 6, hover: 4 + rand() * 5 };
 }
 // the original Grazers live in each world's first biome
-const NATIVE_GRAZER = { name: 'Grazer', biomes: [NATIVE.id], hp: 4, meat: 2 };
+const NATIVE_GRAZER = { name: 'Grazer', biomes: GENW ? [] : [NATIVE.id], hp: 4, meat: 2 };
 creatures.forEach(c => { if (c.kind === 'grazer') c.sp = NATIVE_GRAZER; });
 for (const sp of SPECIES) for (let i = 0; i < sp.n; i++) creatures.push(makeAnimal(sp));
 const livesHere = (c, p) => !c.sp || !c.sp.biomes || c.sp.biomes.includes(biomeAt(p.x, p.z).id);
@@ -2990,7 +3189,7 @@ function besideShip() {
   // prefer a spot whose ground is close to the ship's height, so you don't drop off a ledge
   for (const maxDrop of [2, 99]) for (const [dx, dz] of [[3.6, 0], [-3.6, 0], [0, 4.5], [0, -5.5], [3.6, 3.6], [-3.6, -3.6]]) {
     const x = a.x + dx, z = a.z + dz, g = colTop(Math.floor(x), Math.floor(z)); if (a.y - g > maxDrop) continue;
-    const y = Math.max(g, PLANET === 'home' ? 0 : SEA_TOP); if (!collides(x, y, z, player.hw, player.h)) return [x, y + 0.01, z];
+    const y = Math.max(g, PLANET === 'home' || (GENW && HAS_WATER) ? 0 : SEA_TOP); if (!collides(x, y, z, player.hw, player.h)) return [x, y + 0.01, z];
   }
   return [player.spawn.x, player.spawn.y, player.spawn.z];
 }
@@ -3014,7 +3213,7 @@ function flightUse() {
   if (flight.space) { spaceUse(); return; }
   if (flight.landing || flight.rise) { toast('Wait for the ship to settle'); return; }
   const g = colTop(Math.floor(flight.pos.x), Math.floor(flight.pos.z));
-  if (g <= WATER) { toast(PCFG.noLand); return; }
+  if (g <= WATER && (!GENW || HAS_WATER)) { toast(PCFG.noLand); return; }
   if (flight.pos.y - g > 32) { toast('Fly lower to land (under 30 blocks above the ground)'); return; }
   // pick the highest ground under the whole ship so the legs don't sink into a hill
   let top = 0; for (let dx = -2; dx <= 2; dx++) for (let dz = -3; dz <= 3; dz++) top = Math.max(top, colTop(Math.floor(flight.pos.x + dx), Math.floor(flight.pos.z + dz)));
@@ -3073,31 +3272,21 @@ let SYS = 'vesk';
 const SYSDEF = {
   vesk: { name: 'Vesk', star: 0xfff4d0, glow: 0xffd890, sun: [4800, 1440, -3000], sr: 160, css: '#ffe0a0' },
   orrin: { name: "Orrin's Lantern", star: 0xf2f6ff, glow: 0xb8d0ff, sun: [3400, 1100, -2400], sr: 60, css: '#e8f0ff', light: 0xe6eeff, planets: [
-    { name: 'Lantern', type: 'gas', cols: [[200, 184, 232], [150, 130, 200], [236, 226, 250]], r: 760, pos: [-2200, 500, -2600], ring: true, col: '#c8b8e8' },
-    { name: 'Glasswing', type: 'ice', cols: [[230, 240, 250], [160, 196, 230]], r: 220, pos: [1400, -300, -700], col: '#d8e8f6', halo: 0xcfe6ff },
-    { name: 'Tallow', type: 'rock', cols: [[150, 140, 128], [96, 90, 84]], r: 160, pos: [-500, 700, 900], col: '#968c80' } ] },
+    { name: 'Lantern', type: 'gas', cols: [[200, 184, 232], [150, 130, 200], [236, 226, 250]], r: 760, pos: [-2200, 500, -2600], ring: true, col: '#c8b8e8' } ] },
   tessaly: { name: 'Tessaly Drift', star: 0xfff0c0, glow: 0xffd88a, sun: [-4200, 900, -2000], sr: 140, css: '#ffe7a8', planets: [
     { name: 'Tessa', type: 'gas', cols: [[90, 150, 220], [60, 110, 190], [150, 200, 240]], r: 680, pos: [1800, 200, -2600], col: '#5a96dc' },
-    { name: 'Ly', type: 'gas', cols: [[110, 190, 210], [70, 140, 170], [180, 230, 240]], r: 560, pos: [3000, -500, -1000], col: '#6ec0d2' },
-    { name: 'Drift', type: 'rock', cols: [[120, 120, 132], [80, 80, 92]], r: 130, pos: [-800, 400, 600], col: '#80808c' } ] },
+    { name: 'Ly', type: 'gas', cols: [[110, 190, 210], [70, 140, 170], [180, 230, 240]], r: 560, pos: [3000, -500, -1000], col: '#6ec0d2' } ] },
   kael: { name: 'Kael-4', star: 0xffe2b0, glow: 0xffc070, sun: [4400, -600, -3600], sr: 150, css: '#ffd49a', planets: [
-    { name: 'Kael-4', type: 'ocean', cols: [[40, 110, 170], [70, 150, 110]], r: 420, pos: [-1400, 200, -1600], col: '#3a7ab4', halo: 0x8ad0ff, msg: 'The radio signal is an old automatic beacon, still calling. Storm-tossed seas cover everything. Nowhere to land' },
-    { name: 'Kael-2', type: 'lava', cols: [[60, 30, 26], [255, 120, 40]], r: 210, pos: [2200, 300, -800], col: '#c8522a' },
     { name: 'Kael-6', type: 'gas', cols: [[220, 190, 150], [180, 140, 100], [240, 220, 190]], r: 820, pos: [-3000, -600, -4200], col: '#d8b88c' } ] },
   cinder: { name: 'The Cinder Pair', star: 0xff7a50, glow: 0xff5030, sun: [3600, 800, -3200], sr: 130, css: '#ff9a70', light: 0xffb090,
     sun2: [4300, 500, -2600], sr2: 90, planets: [
-    { name: 'Ember', type: 'lava', cols: [[50, 24, 22], [255, 140, 50]], r: 300, pos: [-1200, 300, -1800], col: '#d0582c' },
-    { name: 'Soot', type: 'rock', cols: [[70, 60, 60], [40, 34, 34]], r: 240, pos: [1600, -400, -400], col: '#4a4040' },
     { name: 'Brand', type: 'gas', cols: [[200, 100, 70], [150, 60, 40], [230, 160, 120]], r: 640, pos: [-2800, 900, -3800], ring: true, col: '#c8644a' } ] },
   nimbra: { name: 'Nimbra', star: 0xb8d4ff, glow: 0x6f9cff, sun: [4600, 1200, -3400], sr: 320, css: '#a8c8ff', light: 0xc8dcff, planets: [
-    { name: 'Nimbra I', type: 'rock', cols: [[190, 170, 150], [130, 110, 96]], r: 200, pos: [2400, 600, -1600], col: '#bea896', msg: 'Nimbra I is scorched by its blue sun. Far too hot to land' },
-    { name: 'Halo', type: 'gas', cols: [[170, 220, 240], [120, 180, 220], [220, 245, 255]], r: 700, pos: [-2600, 100, -2800], ring: true, col: '#9cd2ee' },
-    { name: 'Wisp', type: 'ice', cols: [[236, 244, 255], [180, 200, 230]], r: 150, pos: [-400, -500, 800], col: '#e0eaf8', halo: 0xdff0ff } ] },
+    { name: 'Halo', type: 'gas', cols: [[170, 220, 240], [120, 180, 220], [220, 245, 255]], r: 700, pos: [-2600, 100, -2800], ring: true, col: '#9cd2ee' } ] },
   sol: { name: 'Sol', star: 0xfff2c8, glow: 0xffd880, sun: [4600, 900, -3600], sr: 180, css: '#ffe6a0', planets: [
     { name: 'Earth', key: 'earth', type: 'earth', r: 520, pos: [0, -200, -1400], col: '#4a90d8', halo: 0x8cc8ff, note: 'Home' },
-    { name: 'the Moon', type: 'moon', cols: [[180, 180, 176], [120, 120, 118]], r: 140, pos: [900, 300, -600], col: '#b4b4b0', msg: 'The Moon. Earth is right next to it. Fly into Earth to come home' },
-    { name: 'Mars', type: 'rock', cols: [[200, 100, 60], [150, 70, 44]], r: 280, pos: [2600, 400, -200], col: '#c8643c', msg: 'Mars. So close to home now. Fly into Earth instead' },
-    { name: 'Saturn', type: 'gas', cols: [[234, 214, 170], [210, 180, 130], [246, 234, 206]], r: 820, pos: [-3000, 600, -3600], ring: true, col: '#e6d2a6' } ] },
+    { name: 'Saturn', type: 'gas', cols: [[234, 214, 170], [210, 180, 130], [246, 234, 206]], r: 820, pos: [-3000, 600, -3600], ring: true, col: '#e6d2a6' },
+    { name: 'Jupiter', type: 'gas', cols: [[214, 170, 130], [180, 120, 90], [240, 222, 196]], r: 980, pos: [3400, -900, 400], col: '#d6aa82' } ] },
 };
 const SYS_ENTRY = new THREE.Vector3(0, 300, 3600);
 function paintFor(p, seed) {
@@ -3108,6 +3297,31 @@ function paintFor(p, seed) {
   if (p.type === 'earth') return (x, y) => { const n = fbm(x * 0.06 + 40, y * 0.09 + 7), cl = fbm(x * 0.12 + 90, y * 0.2); if (Math.abs(y - 64) > 54) return [240, 246, 250]; if (cl > 0.64) return [244, 248, 252]; if (n > 0.57) return n > 0.66 ? [150, 130, 90] : [70, 140, 70]; return [34 + n * 30, 90 + n * 40, 180 + n * 30]; };
   return (x, y) => { const n = fbm(x * 0.08 + seed, y * 0.11 + seed); const k = p.type === 'ice' ? Math.abs(y - 64) > 50 : false; return k ? [250, 252, 255] : n > 0.6 ? c[1] : [c[0][0] * (0.9 + n * 0.2), c[0][1] * (0.9 + n * 0.2), c[0][2] * (0.9 + n * 0.2)]; };
 }
+// the landable generated worlds of each system: painted from their own colours and spread around the sun, clear of the gates
+function genPaint(c) {
+  const sd = (c.seed % 1000) / 10;
+  if (c.look === 'terra') {
+    const L = c.land, S = c.seaC, D = L.map(v => v * 0.72);
+    return (x, y) => { const n = fbm(x * 0.06 + sd, y * 0.09 + sd), cl = fbm(x * 0.12 + sd + 50, y * 0.2); if (Math.abs(y - 64) > 57) return [236, 244, 250]; if (cl > 0.67) return [238, 242, 246]; if (n > c.landFrac) return n > c.landFrac + 0.12 ? D : L; return [S[0] + n * 30, S[1] + n * 30, S[2] + n * 30]; };
+  }
+  return paintFor({ type: c.look, cols: c.cols }, sd);
+}
+function placeWorlds(sys, G, L, sun, sr = 160) {
+  const R = seededRng('layout:' + sys);
+  for (const [k] of WORLD_LIST[sys] || []) {
+    const key = sys + '.' + k, c = PLANET_CFG[key], r = WORLDS[key].r; let pos = null;
+    for (let t = 0; t < 800 && !pos; t++) {
+      const a = R() * Math.PI * 2, d = 1100 + R() * 3300, p = new THREE.Vector3(300 + Math.cos(a) * d * 1.1, (R() - 0.5) * 1400, -1500 + Math.sin(a) * d * 0.8);
+      const xz = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+      if (L.some(P => xz(P.pos, p) < P.r + r + 380) || xz(p, sun) < r + sr * 2 + 800 || p.distanceTo(SYS_ENTRY) < r + 600) continue;
+      if (Math.abs(Math.hypot(p.x, p.z) - 2700) < r + 420 && Math.abs(p.y - 380) < r + 420) continue;
+      pos = p;
+    }
+    if (!pos) pos = new THREE.Vector3((R() - 0.5) * 8000, 1800 + R() * 600, -1500 + (R() - 0.5) * 6000);
+    addPlanet(c.name, r, pos, genPaint(c), { group: G, list: L, halo: c.look === 'terra' || c.look === 'ice' ? c.horizon : undefined, key, col: c.css, note: c.label });
+  }
+}
+placeWorlds('vesk', VESK_G, VESK_PL, new THREE.Vector3(4800, 1440, -3000));
 const SYS_G = { vesk: VESK_G }, SYS_PL = { vesk: VESK_PL };
 function buildSystem(id) {
   const d = SYSDEF[id], G = new THREE.Group(), L = [];
@@ -3117,6 +3331,7 @@ function buildSystem(id) {
   };
   sunAt(d.sun, d.sr); if (d.sun2) sunAt(d.sun2, d.sr2);
   d.planets.forEach((p, i) => addPlanet(p.name, p.r, new THREE.Vector3(...p.pos), paintFor(p, i * 17 + id.length * 5), { group: G, list: L, ring: p.ring, halo: p.halo, key: p.key, col: p.col, msg: p.msg || (p.type === 'gas' ? p.name + ' is a gas giant. No solid ground to land on' : p.type === 'lava' ? p.name + ' is molten. Far too hot to land' : 'Scans find no safe landing zone on ' + p.name), note: p.note }));
+  placeWorlds(id, G, L, new THREE.Vector3(...d.sun), d.sr);
   spaceScene.add(G); SYS_G[id] = G; SYS_PL[id] = L; buildGates(id);
 }
 function setSystem(id) {
@@ -3139,7 +3354,7 @@ function arriveSystem(id) {
     SND.launch(); complete('jump'); if (id === 'sol') complete('sol');
     toast('Arrived: the ' + SYSDEF[id].name + ' system' + (id === 'sol' ? '. Home. Earth is the blue world ahead' : ''));
     if (id !== 'sol' && id !== 'vesk') setTimeout(() => toast('Open the map to see this system, or pick the next star on the galaxy map'), 3000);
-    if (id === 'vesk') setTimeout(() => toast('Back in Vesk. Fly into your world, Ashfall or Rime to land'), 3000);
+    if (id === 'vesk') setTimeout(() => toast('Back in Vesk. Fly into any world with a landing zone to land there'), 3000);
     save();
   });
 }
@@ -3288,7 +3503,7 @@ function toggleAutopilot(on) {
 function enterSpace() {
   fadeThen(() => {
     flight.space = true; scene.remove(shipModel); spaceScene.add(shipModel);
-    setSystem('vesk'); applyRoute(); const here = PLANETS.find(P => P.key === PLANET); flight.pos.copy(here.pos).add(new THREE.Vector3(0, here.r + 220, 0)); flight.q.setFromEuler(new THREE.Euler(0.55, 0, 0, 'YXZ')); flight.speed = 40; flight.throttle = 0.4;
+    setSystem(WORLD_SYS); applyRoute(); const here = PLANETS.find(P => P.key === PLANET) || PLANETS[0]; flight.pos.copy(here.pos).add(new THREE.Vector3(0, here.r + 220, 0)); flight.q.setFromEuler(new THREE.Euler(0.55, 0, 0, 'YXZ')); flight.speed = 40; flight.throttle = 0.4;
     camera.far = 9000; camera.updateProjectionMatrix(); SND.launch();
     if (!ship.launched) { ship.launched = true; complete('launch'); save(); running = false; document.exitPointerLock?.(); show('end'); }
     else { toast('You are in space. Hold ' + (IS_TOUCH ? 'Mine' : 'Shift') + ' to charge the pulse drive. Fly into any world with a landing zone to land there'); setTimeout(() => toast('Set a waypoint on the star system map' + (IS_TOUCH ? '' : ', or point at a world and press T')), 3500); }
@@ -3320,6 +3535,7 @@ function arriveFromSpace() {
   document.getElementById('startLog').textContent = PLANET === 'home' ? 'Flight log · Homecoming' : 'Flight log · Approach';
   document.getElementById('playBtn').textContent = 'Take the controls';
   document.querySelector('#startScreen .card > p').textContent = PLANET === 'home' ? 'Your own world fills the canopy: teal moss, the crystal spire and your base. Take the controls and bring her down.'
+    : GENW ? GENW.desc + ' Your ship is coming in over the landing zone. Take the controls and bring her down.'
     : PLANET === 'ashfall' ? 'Ashfall: a red desert world of dunes and flat-topped mesas. Golden Solarite glints in the red rock. Dust storms roll in fast and your suit runs a little hot here, so you get hungry sooner.'
     : 'Rime: a small ice moon. One snowy island sits in a frozen sea, and blue Cryolite crystals glow in the rock. It is bitterly cold, so your suit burns through food fast. Bring plenty to eat and build a fire.';
   const pb = document.getElementById('playBtn');
@@ -3580,6 +3796,7 @@ const MODELS = (() => {
   return { refresh() { scene.traverse(visit); spaceScene.traverse(visit); } };
 })();
 // ambient particles drifting around you: pollen and fireflies, spores, ash and embers, snowfall
+const MOTE_BY_BIOME = { jungle: 'spores', swamp: 'spores', barrens: 'glints', spires: 'glints', volcanic: 'embers', thermal: 'embers', salt: 'salt', dunesG: 'dust', mesas: 'dust', canyons: 'dust', craters: GENW && GENW.life < 0.5 ? null : 'dust', snow: 'snow', glacier: 'snow', frost: 'snow' };
 const MOTES = (() => {
   const N = 700, BOX = 44, seed = new Float32Array(N * 4); for (let i = 0; i < N * 4; i++) seed[i] = rand();
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 3), 3)); g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 4));
@@ -3611,7 +3828,9 @@ const MOTES = (() => {
     update(dt, bioName, day, sheltered, storming, inSpace) {
       const on = gfx !== 'fast' && !inSpace;
       let k = null;
-      if (PLANET === 'home') k = /Jungle/.test(bioName) ? 'spores' : /Barrens/.test(bioName) ? 'glints' : day < 0.35 ? 'fireflies' : 'pollen';
+      const gid = GENW && (BIOMES.find(b => b.name === bioName) || {}).id;
+      if (GENW) k = gid in MOTE_BY_BIOME ? MOTE_BY_BIOME[gid] : GENW.arch === 'fungal' || GENW.arch === 'toxic' ? 'spores' : SEA_ICE ? 'snow' : day < 0.35 ? 'fireflies' : 'pollen';
+      else if (PLANET === 'home') k = /Jungle/.test(bioName) ? 'spores' : /Barrens/.test(bioName) ? 'glints' : day < 0.35 ? 'fireflies' : 'pollen';
       else if (PLANET === 'ashfall') k = /Volcanic/.test(bioName) ? 'embers' : /Salt/.test(bioName) ? 'salt' : /Dune/.test(bioName) ? 'dust' : 'ash';
       else if (PLANET === 'rime') k = /Thermal/.test(bioName) ? 'embers' : 'snow';
       if (storming && k !== 'embers') k = null;
@@ -3749,7 +3968,7 @@ function updateWorld(dt) {
     wq.skyHor.value.copy(scene.fog.color); wq.skyTop.value.set(PCFG.top).multiplyScalar(0.14 + 0.86 * daylight).lerp(scene.fog.color, storm * 0.6); wq.fogColor.value.copy(scene.fog.color); wq.fogNear.value = scene.fog.near; wq.fogFar.value = scene.fog.far;
     // a gentle eye adaptation: step into a cave by day and your eyes slowly open up
     expoTarget = 1.0 + 0.4 * (1 - localS) * daylight;
-    const G = GRADE[PLANET] || GRADE.home, n = 1 - daylight;
+    const G = GRADE[PBASE] || GRADE.home, n = 1 - daylight;
     GFX.comp.shadowTint.value.copy(G[0]).lerp(tmpC.setRGB(0.88, 0.95, 1.12), n * 0.7); GFX.comp.hiTint.value.copy(G[1]).lerp(tmpC.setRGB(0.95, 1.0, 1.06), n * 0.7);
   }
 
@@ -3790,7 +4009,7 @@ if (saved) {
 let confirmNew = false;
 newBtn.onclick = () => {
   if (!confirmNew) { confirmNew = true; newBtn.textContent = 'Click again to erase your save'; return; }
-  try { localStorage.removeItem(SAVE_KEY); Object.keys(PLANET_CFG).forEach(k => localStorage.removeItem(SAVE_KEY + '@' + k)); localStorage.removeItem(PLANET_KEY); } catch (e) {}
+  try { localStorage.removeItem(SAVE_KEY); Object.keys(PLANET_CFG).forEach(k => localStorage.removeItem(SAVE_KEY + '@' + k)); Object.keys(localStorage).filter(k => k.startsWith(SAVE_KEY + '@')).forEach(k => localStorage.removeItem(k)); localStorage.removeItem(PLANET_KEY); } catch (e) {}
   saveBlocked = true; location.reload();
 };
 let saveBlocked = false;
@@ -3980,6 +4199,7 @@ const SND = (() => {
     if (body === 'flyer') { for (let i = 0; i < 3; i++) tone({ f: 2200 * (1 + s), f2: 3200 * (1 + s), d: 0.07, v: 0.05, when: i * 0.11, bus: o, type: 'sine' }); return; }
     if (body === 'puff') { voice(o, 520 * (1 + s), 380, 0.18, 700, 1700, 0.25); voice(o, 560 * (1 + s), 420, 0.14, 700, 1800, 0.2, 0.22); return; }
     if (body === 'tusker') { voice(o, 75 * (1 + s), 55, 0.9, 380, 900, 0.5, 0, 9); return; }
+    if (body === 'crawler') { for (let i = 0; i < 4; i++) tone({ f: 900 * (1 + s), f2: 600, d: 0.04, v: 0.05, when: i * 0.06, bus: o, type: 'square' }); voice(o, 180 * (1 + s), 140, 0.25, 500, 1100, 0.2, 0.26); return; }
     if (body === 'loper') { voice(o, 260 * (1 + s), 340, 0.35, 600, 1300, 0.3); voice(o, 330, 250, 0.4, 600, 1200, 0.25, 0.38); return; }
     voice(o, 150, 118, 0.55, 520, 1050, 0.35, 0, 4); voice(o, 168, 130, 0.45, 520, 1000, 0.28, 0.6, 4);
   };
@@ -4009,14 +4229,14 @@ const SND = (() => {
     const t = T(), k = 1.2, storm = weather.state === 'storm', on = running && !x.space;
     // wind gusts swell and fade; louder up high, in storms, and on the icy world
     A.gustT -= dt; if (A.gustT <= 0) { A.gustT = rnd(3, 9); A.gust = Math.random() < 0.4 ? rnd(0.5, 1) : rnd(0, 0.3); }
-    const wl = on ? (0.025 + Math.min(0.07, Math.max(0, x.y - 14) * 0.004) + (storm ? 0.06 : 0) + (PLANET === 'rime' ? 0.03 : 0)) * (1 - x.cave * 0.85) * (0.6 + A.gust * 0.8) : 0;
+    const wl = on ? (0.025 + Math.min(0.07, Math.max(0, x.y - 14) * 0.004) + (storm ? 0.06 : 0) + (SEA_ICE ? 0.03 : 0)) * (1 - x.cave * 0.85) * (0.6 + A.gust * 0.8) : 0;
     A.wind.g.gain.setTargetAtTime(wl, t, k); A.wind.fl.frequency.setTargetAtTime(300 + A.gust * 500, t, 1.5);
-    A.windHi.g.gain.setTargetAtTime(on && (PLANET === 'rime' || storm || x.y > 40) ? wl * 0.25 * A.gust : 0, t, 1.5); A.windHi.fl.frequency.setTargetAtTime(1800 + A.gust * 1400, t, 1);
+    A.windHi.g.gain.setTargetAtTime(on && (SEA_ICE || storm || x.y > 40) ? wl * 0.25 * A.gust : 0, t, 1.5); A.windHi.fl.frequency.setTargetAtTime(1800 + A.gust * 1400, t, 1);
     A.rain.g.gain.setTargetAtTime(storm && on ? (x.under ? 0.07 : 0.22) : 0, t, 0.8); A.rainLo.g.gain.setTargetAtTime(storm && on ? (x.under ? 0.12 : 0.08) : 0, t, 0.8);
     A.rain.fl.frequency.setTargetAtTime(x.under ? 1400 : 3000, t, 0.5);
     // surf: waves rolling in when you are near the sea
     A.surfPh += dt / 7; const sw = 0.5 + 0.5 * Math.sin(A.surfPh * Math.PI * 2);
-    A.surf.g.gain.setTargetAtTime(on && PLANET === 'home' ? x.sea * (0.03 + 0.09 * sw) : 0, t, 0.6); A.surf.fl.frequency.setTargetAtTime(300 + sw * 700, t, 0.6);
+    A.surf.g.gain.setTargetAtTime(on && HAS_WATER ? x.sea * (0.03 + 0.09 * sw) : 0, t, 0.6); A.surf.fl.frequency.setTargetAtTime(300 + sw * 700, t, 0.6);
     A.rumble.g.gain.setTargetAtTime(on && /Volcanic|Thermal/.test(x.biome) ? 0.12 : 0, t, 2);
     if (!on) return;
     // little lives around you, placed in 3D around the listener
@@ -4024,9 +4244,10 @@ const SND = (() => {
     if (A.chirpT <= 0 && x.cave < 0.5 && !storm) {
       A.chirpT = rnd(1.5, 5);
       const ang = Math.random() * Math.PI * 2, r = rnd(8, 25), p = new THREE.Vector3(camera.position.x + Math.cos(ang) * r, camera.position.y + rnd(1, 8), camera.position.z + Math.sin(ang) * r), o = at(p);
-      if (PLANET === 'home') { if (x.day > 0.4) (/Jungle|Savanna/.test(x.biome) || Math.random() < 0.6 ? bird : insect)(o); else cricket(o); }
-      else if (PLANET === 'ashfall') { if (Math.random() < 0.4) insect(o); else if (/Salt|Canyon/.test(x.biome) && Math.random() < 0.5) chime(o); }
-      else if (PLANET === 'rime') { if (Math.random() < 0.35) chime(o); }
+      if (GENW && GENW.life < 0.5) { if (Math.random() < 0.3) chime(o); }
+      else if (PBASE === 'home') { if (x.day > 0.4) (/Jungle|Savanna/.test(x.biome) || Math.random() < 0.6 ? bird : insect)(o); else cricket(o); }
+      else if (PBASE === 'ashfall') { if (Math.random() < 0.4) insect(o); else if (/Salt|Canyon/.test(x.biome) && Math.random() < 0.5) chime(o); }
+      else if (PBASE === 'rime') { if (Math.random() < 0.35) chime(o); }
     }
     // drips and a deeper echo in caves
     A.dripT -= dt;
@@ -4070,7 +4291,7 @@ const SND = (() => {
     else if (kind === 'shaker') noise({ f: 7000, type: 'highpass', a: 0.01, d: 0.06, v: v, when, bus: musicBus });
     else if (kind === 'drum') { tone({ f: 190, f2: 120, a: 0.002, d: 0.22, v: v, when, bus: musicBus }); noise({ f: 900, q: 1.5, d: 0.05, v: v * 0.5, when, bus: musicBus }); }
   }
-  function pickTheme(x) { return x.space ? THEMES.space : x.day < 0.3 ? THEMES.night : THEMES[PLANET] || THEMES.home; }
+  function pickTheme(x) { return x.space ? THEMES.space : x.day < 0.3 ? THEMES.night : THEMES[PBASE] || THEMES.home; }
   function updateMusic(dt, x) {
     if (musicVol <= 0 || !ac) return;
     // danger: a hostile close by, low health, or a storm overhead
@@ -4124,7 +4345,7 @@ const SND = (() => {
     if (!space) {
       const sk = lightAt(0, Math.floor(vp.x), Math.max(0, Math.min(H - 1, Math.floor(vp.y + 1))), Math.floor(vp.z), 15);
       x.cave = 1 - Math.min(1, sk / 10);
-      if ((seaT -= dt) <= 0) { seaT = 0.7; seaV = PLANET === 'home' ? Math.max(0, 1 - Math.abs(vp.y - WATER_SURF) / 14) * (heightAt(vp.x + 12, vp.z) < WATER_SURF || heightAt(vp.x - 12, vp.z) < WATER_SURF || heightAt(vp.x, vp.z + 12) < WATER_SURF || heightAt(vp.x, vp.z - 12) < WATER_SURF ? 1 : 0.15) : 0; }
+      if ((seaT -= dt) <= 0) { seaT = 0.7; seaV = HAS_WATER ? Math.max(0, 1 - Math.abs(vp.y - WATER_SURF) / 14) * (heightAt(vp.x + 12, vp.z) < WATER_SURF || heightAt(vp.x - 12, vp.z) < WATER_SURF || heightAt(vp.x, vp.z + 12) < WATER_SURF || heightAt(vp.x, vp.z - 12) < WATER_SURF ? 1 : 0.15) : 0; }
       x.sea = seaV;
     }
     // caves ring out, the open air is dry, and underwater everything goes dull
@@ -4266,7 +4487,7 @@ if (CREATIVE && !saved) renderHotbar();
 if (saved && saved.rovers) saved.rovers.forEach(r => spawnRover(r[0], r[1], r[2], r[3], r[4], VEH[r[5]] ? r[5] : 'rover'));
 if (saved && saved.vs) saved.vs.forEach(k => visitedSys.add(k));
 if (saved && saved.wp) waypoint = saved.wp;
-if (saved && saved.sys && saved.sys !== 'vesk' && SYSDEF[saved.sys] && shipComplete()) startInSpace(saved.sys);
+if (saved && saved.sys && saved.sys !== WORLD_SYS && SYSDEF[saved.sys] && shipComplete()) startInSpace(saved.sys);
 { let a = false; try { a = localStorage.getItem(PLANET_KEY + '-arrive') === '1'; localStorage.removeItem(PLANET_KEY + '-arrive'); } catch (e) {} if (a && shipComplete()) arriveFromSpace(); }
 // a world you have never visited: start beside the landing zone
 if (PLANET !== 'home' && !(saved && saved.pos) && !flight.on) { if (!ship.at) ship.at = shipParkSpot(SPAWN.x, SPAWN.z + 6); const b = besideShip(); player.pos.set(b[0], b[1], b[2]); player.spawn = { x: b[0], y: b[1], z: b[2] }; updateShipModel(); }
@@ -4463,7 +4684,6 @@ function blockRGB(b) {
   }
   return (BLOCK_RGB[b] = c);
 }
-const HAS_SEA = PLANET === 'home';
 function mapTileOf(cx, cz) {
   const k = ckey(cx, cz); let t = mapTiles.get(k); if (t) return t;
   const c = getChunk(cx, cz), x0 = cx * CH, z0 = cz * CH, hs = new Int16Array(256); t = new Uint8ClampedArray(1024);
@@ -4474,7 +4694,7 @@ function mapTileOf(cx, cz) {
     const hn = hs[(lx ? lx - 1 : 0) + (lz ? lz - 1 : 0) * 16];
     let f = 1 + Math.max(-0.28, Math.min(0.28, (h - hn) * 0.1)) + (h - 14) * 0.007;
     r *= f; g *= f; bl *= f;
-    if (HAS_SEA && h <= WATER) { const m = Math.min(0.92, 0.6 + (WATER + 1 - h) * 0.05); r = r * (1 - m) + 34 * m; g = g * (1 - m) + 112 * m; bl = bl * (1 - m) + 150 * m; }
+    if (HAS_WATER && h <= WATER) { const m = Math.min(0.92, 0.6 + (WATER + 1 - h) * 0.05); r = r * (1 - m) + 34 * m; g = g * (1 - m) + 112 * m; bl = bl * (1 - m) + 150 * m; }
     t[i * 4] = r; t[i * 4 + 1] = g; t[i * 4 + 2] = bl; t[i * 4 + 3] = 255;
   }
   mapTiles.set(k, t);
@@ -4524,7 +4744,7 @@ const BGSTARS = (() => { let s = 3; const r = () => (s = s * 16807 % 2147483647)
 function defaultView(mode) {
   const w = mapCv.clientWidth || 800, h = mapCv.clientHeight || 500, p = viewerPos();
   if (mode === 'world') return { k: IS_TOUCH ? 1.5 : 2, cx: p.x, cz: p.z, min: 0.5, max: 10 };
-  if (mode === 'system') { const fit = Math.min(w / 9800, h / 7400); return { k: fit, cx: 800, cz: -1700, min: fit * 0.6, max: fit * 10 }; }
+  if (mode === 'system') { const fit = Math.min(w / 11000, h / 8600); return { k: fit, cx: 500, cz: -1500, min: fit * 0.6, max: fit * 10 }; }
   const fit = Math.min(w / 8000, h / 5400), c = curSys(); return { k: fit, cx: GX.x + c.dx - 1300, cz: GX.z + c.dz - 600, min: Math.min(w, h) / 46000, max: fit * 6 };
 }
 function setMapMode(mode) {
@@ -4534,10 +4754,10 @@ function setMapMode(mode) {
   document.getElementById('mapCentre').textContent = mode === 'galaxy' ? 'Show where I am' : mode === 'system' ? 'Show the whole system' : 'Centre on me';
   const L = document.getElementById('mapLegend'), dot = (c, t) => '<span><i style="background:' + c + '"></i>' + t + '</span>';
   if (mode === 'world') L.innerHTML = dot('#ffffff', 'You') + dot('#ff9b3d', 'Base (where you respawn)') + dot('#5ff0d0', 'Starship') + dot('#ffd34a', 'Rover') + dot('#9db8ff', 'Skyhopper') + dot('#ff8ad8', 'Hover Skiff');
-  else if (mode === 'system' && SYS !== 'vesk') L.innerHTML = dot(SYSDEF[SYS].css, SYSDEF[SYS].name + (SYSDEF[SYS].sun2 ? ': two suns' : ': the sun')) + PLANETS.map(P => dot(P.col, P.name.replace(/^the /, 'The ') + ': ' + (P.key === 'earth' ? 'home. Fly into it to land' : 'no landing'))).join('');
   else if (mode === 'system') {
-    const v = id => done.has(id) ? ', visited' : '';
-    L.innerHTML = dot(PCOL.home, 'Your world: green islands, acid storms. Landing zone') + dot(PCOL.ashfall, 'Ashfall: desert, dust storms, Solarite. Landing zone' + v('ashfall')) + dot(PCOL.rime, 'Rime: ice moon, ice storms, Cryolite. Landing zone' + v('rime')) + dot(PCOL.giant, 'Gas giant: no surface to land on') + dot('#8a8078', 'Asteroid belt');
+    const v = id => done.has(id) ? ', visited' : '', desc = { home: 'Your world: green islands, acid storms', ashfall: 'Ashfall: desert, dust storms, Solarite', rime: 'Rime: ice moon, ice storms, Cryolite' };
+    L.innerHTML = dot(SYSDEF[SYS].css, SYSDEF[SYS].name + (SYSDEF[SYS].sun2 ? ': two suns' : ': the sun')) + PLANETS.map(P => dot(P.col, desc[P.key] ? desc[P.key] + '. Landing zone' + v(P.key)
+      : P.key === 'earth' ? 'Earth: home. Fly into it to land' : P.key ? P.name.replace(/^the /, 'The ') + ': ' + (P.note || 'world').toLowerCase() + '. Landing zone' + v(P.key) : P.name.replace(/^the /, 'The ') + ': no surface to land on')).join('') + (SYS === 'vesk' ? dot('#8a8078', 'Asteroid belt') : '');
   } else L.innerHTML = SYSTEMS.map(s => dot(s.id === SYS ? '#5ff0d0' : s.home ? '#ff9b3d' : visitedSys.has(s.id) ? '#c8b8ff' : '#8fa6c8', '<b style="color:var(--ink)">' + s.name + '</b>' + (s.id === SYS ? ' · you are here' : ' · ' + Math.round(sysDist(curSys(), s)).toLocaleString() + ' light-years') + '. ' + s.note + (visitedSys.has(s.id) && s.id !== SYS ? '. Visited' : ''))).join('');
   document.getElementById('mapJump').hidden = mode !== 'galaxy'; document.getElementById('mapDest').hidden = mode !== 'galaxy'; document.getElementById('mapAuto').hidden = mode !== 'galaxy';
   document.getElementById('mapWp').hidden = mode === 'galaxy';
@@ -4641,8 +4861,8 @@ function drawMap() {
     const wbtn = document.getElementById('mapWp'); wbtn.textContent = selB && wpb && selB.name === wpb.name ? 'Clear waypoint' : 'Set waypoint'; wbtn.disabled = !selB;
     if (flight.on && flight.space) { const [x, y] = S(flight.pos.x, flight.pos.z); _hd.set(0, 0, -1).applyQuaternion(flight.q); drawArrow(g, x, y, Math.atan2(_hd.x, -_hd.z), '#5ff0d0', 8); label(x, y + 24, 'Your ship', '', '#5ff0d0'); }
     if (selB) info.textContent = selB.name + (flight.on && flight.space ? ' · ' + fmtSpace(Math.max(0, selB.pos.distanceTo(flight.pos) - selB.r)) + ' away' : '') + '. ' + (wpb && selB.name === wpb.name ? 'This is your waypoint.' : 'Set it as your waypoint to see it on your compass and screen in space.');
-    else info.textContent = SYS === 'vesk' ? 'The ' + SYSTEM_NAME + ' system: one star, four worlds and an asteroid belt. Fly into any world with a landing zone to land there. Drag to look around.'
-      : SYS === 'sol' ? 'Sol, home. Fly into Earth, the blue world, to come home.' : 'The ' + SYSDEF[SYS].name + ' system. Nowhere here is safe to land. Open the galaxy map to plot a gate route home.';
+    else { const nl = PLANETS.filter(P => P.key && P.key !== 'earth').length, nv = PLANETS.filter(P => P.key && done.has(P.key)).length;
+      info.textContent = 'The ' + (SYS === 'vesk' ? SYSTEM_NAME : SYSDEF[SYS].name) + ' system: ' + PLANETS.length + ' worlds, ' + nl + ' with landing zones (' + nv + ' visited). ' + (SYS === 'sol' ? 'Fly into Earth, the blue world, to come home. ' : '') + 'Fly into any world with a landing zone to land there. Drag to look around.'; }
   } else {
     // the galaxy: two spiral arms around a bright core
     for (const s of BGSTARS) { g.fillStyle = 'rgba(220,230,255,' + (0.12 + s[2] * 0.3) + ')'; g.fillRect(s[0] * w, s[1] * h, 1, 1); }
