@@ -927,6 +927,68 @@ function buildStruct(s, put) {
   });
 }
 
+// ---------- Points of interest: on every world there's something to find every couple of hundred blocks ----------
+// Each 144-block cell may hold one: an ancient ruin, a crash site, a supply drop, a monolith, a crystal geode or an abandoned camp.
+// They come from a seed per cell, so any chunk can build its part on its own, and the world stays the same between visits.
+const POI_CELL = 144, POI_TYPES = ['ruin', 'wreck', 'cache', 'monolith', 'geode', 'camp'], POI_CACHE = new Map();
+const POI_INFO = { ruin: ['Ancient ruin', '#ffd27a'], wreck: ['Crash site', '#ff9b3d'], cache: ['Supply drop', '#ffd34a'], monolith: ['Monolith', '#c79bff'], geode: ['Crystal geode', '#ff7a9a'], camp: ['Abandoned camp', '#9fe0d0'] };
+function poiAt(gx, gz) {
+  const key = gx + ',' + gz; if (POI_CACHE.has(key)) return POI_CACHE.get(key);
+  let p = null; const R = seededRng('poi:' + PLANET + ':' + key);
+  if (R() < 0.75) {
+    const x = Math.round(gx * POI_CELL + 26 + R() * (POI_CELL - 52)), z = Math.round(gz * POI_CELL + 26 + R() * (POI_CELL - 52)), type = POI_TYPES[Math.floor(R() * POI_TYPES.length)];
+    const inStart = !GENW && x > -30 && z > -30 && x < W + 30 && z < D + 30;   // the hand-made starting area stays as it is
+    if (!inStart && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 50 && !STRUCTS.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 34)) {
+      let y = heightAt(x, z), flat = 0; for (const [dx, dz] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) flat = Math.max(flat, Math.abs(heightAt(x + dx, z + dz) - y));
+      const wet = HAS_WATER && y <= WATER + 1; if (SEA_ICE) y = Math.max(y, WATER);
+      if (!wet && y < H - 26 && flat < 9) p = { id: 'poi:' + PLANET + ':' + key, type, x, z, y, seed: strHash('poi' + PLANET + key) };
+    }
+  }
+  POI_CACHE.set(key, p); return p;
+}
+function buildPOI(p, put) {
+  const R = seededRng(p.seed), y = p.y, X = p.x, Z = p.z;
+  const clear = (r, hgt) => { for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (dx * dx + dz * dz <= r * r + 1) for (let k = 1; k <= hgt; k++) put(X + dx, y + k, Z + dz, AIR); };
+  const floor = (r, f) => { for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) { const d = Math.hypot(dx, dz); if (d > r + 0.4) continue; const b = f(dx, dz, d); if (b) { put(X + dx, y, Z + dz, b); for (let k = 1; k <= 4; k++) put(X + dx, y - k, Z + dz, BASALT, true); } } };
+  if (p.type === 'ruin') {   // a ring of broken pillars around a glowing altar, the work of the Wayfarers
+    clear(7, 9); floor(6, (dx, dz, d) => R() < 0.82 ? (d < 2 ? OBSIDIAN : BRICK) : 0);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, px = Math.round(X + Math.cos(a) * 5), pz = Math.round(Z + Math.sin(a) * 5), hgt = 1 + Math.floor(R() * 5);
+      for (let k = 1; k <= hgt; k++) put(px, y + k, pz, k === hgt && hgt >= 4 ? OBSIDIAN : BRICK); if (hgt >= 5) put(px, y + hgt + 1, pz, CRYSTAL); else if (R() < 0.5) put(px + (R() < 0.5 ? 1 : -1), y + 1, pz, BRICK); }
+    put(X, y + 1, Z, OBSIDIAN); put(X, y + 2, Z, CRYSTAL);
+  } else if (p.type === 'wreck') {   // a ship that came down hard: a torn hull dug into the ground, a scorched furrow behind it
+    clear(8, 7); const ax = R() < 0.5, sgn = R() < 0.5 ? 1 : -1, at = (u, v) => ax ? [X + u * sgn, Z + v] : [X + v, Z + u * sgn];
+    for (let u = -9; u <= 9; u++) { const [fx, fz] = at(u, 0); put(fx, y, fz, u < -2 ? OBSIDIAN : BASALT); if (u < -3 && R() < 0.35) put(fx, y, fz, MAGMA); }
+    for (let u = -2; u <= 5; u++) for (let v = -1; v <= 1; v++) for (let k = 0; k <= 2; k++) { if (u > 3 && k === 2) continue; if (R() < 0.12 && k > 0) continue;
+      const [fx, fz] = at(u, v), inner = Math.abs(v) < 1 && k === 1 && u > -2 && u < 4; put(fx, y + k, fz, inner ? AIR : k === 1 && Math.abs(v) === 1 && (u === 0 || u === 2) ? GLASS : R() < 0.22 ? PANEL : HULL); }
+    const [lx, lz] = at(1, 0); put(lx, y + 1, lz, LAMP);
+    for (const v of [-2, 2]) { const [fx, fz] = at(1, v); put(fx, y + 1, fz, PLATE); const [gx, gz] = at(0, v * 1.5 | 0); put(gx, y + 1, gz, PLATE); }
+    for (let i = 0; i < 8; i++) { const a = R() * Math.PI * 2, d = 4 + R() * 4; put(Math.round(X + Math.cos(a) * d), y + 1, Math.round(Z + Math.sin(a) * d), R() < 0.5 ? PLATE : HULL); }
+  } else if (p.type === 'cache') {   // a supply drop on its landing plate, with a beacon mast
+    clear(4, 8); floor(3, (dx, dz) => Math.max(Math.abs(dx), Math.abs(dz)) === 3 ? PAINT_K : PLATE);
+    for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) { put(X + dx, y + 1, Z + dz, PAINT_O); put(X + dx, y + 2, Z + dz, (dx + dz) % 2 ? PAINT_W : PAINT_O); }
+    put(X, y + 3, Z, STRIP); for (let k = 1; k <= 5; k++) put(X - 2, y + k, Z - 2, PLATE); put(X - 2, y + 6, Z - 2, LAMP);
+  } else if (p.type === 'monolith') {   // a lone obelisk with glowing seams, older than any settlement
+    clear(5, 13); floor(3, (dx, dz, d) => d < 1.6 ? OBSIDIAN : BASALT);
+    for (let k = 1; k <= 10; k++) put(X, y + k, Z, k % 3 === 0 ? RUBY : OBSIDIAN); put(X, y + 11, Z, CRYSTAL);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { put(X + dx, y + 1, Z + dz, OBSIDIAN); put(X + dx, y + 2, Z + dz, OBSIDIAN); }
+    for (const [dx, dz] of [[3, 3], [-3, 3], [3, -3], [-3, -3]]) put(X + dx, y + 1, Z + dz, CRYSTAL);
+  } else if (p.type === 'geode') {   // a cracked stone dome lined with crystal and ore: mine it out
+    clear(6, 8);
+    for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) for (let k = 0; k <= 5; k++) {
+      const d = Math.hypot(dx, dz, k * 1.1); if (d > 5.2) continue; const shell = d > 4.1, open = k >= 2 && (dx > 1 && dz > -2 && dz < 2);   // a split on one side lets you in
+      if (open) { if (!shell) put(X + dx, y + k, Z + dz, AIR); continue; }
+      if (shell) put(X + dx, y + k, Z + dz, R() < 0.12 ? CRYSTAL : BASALT); else if (d > 3.2) { const r = R(); put(X + dx, y + k, Z + dz, r < 0.3 ? CRYSTAL : r < 0.42 ? RUBY : r < 0.6 ? LUMITE : r < 0.72 ? FERRO : AIR); } else put(X + dx, y + k, Z + dz, k === 0 ? CRYSTAL : AIR);
+    }
+    put(X, y + 1, Z, LAMP);
+  } else {   // an abandoned camp: a small shelter, a cold campfire, a bedroll and crates
+    clear(6, 6); floor(5, (dx, dz) => Math.abs(dx) <= 2 && Math.abs(dz) <= 2 ? PLANKS : 0);
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const edge = Math.abs(dx) === 2 || Math.abs(dz) === 2; if (edge) for (let k = 1; k <= 2; k++) { if (dx === 2 && dz === 0) continue; put(X + dx, y + k, Z + dz, k === 2 && R() < 0.3 ? AIR : PLANKS); } put(X + dx, y + 3, Z + dz, R() < 0.85 ? CAP : AIR); }
+    put(X - 1, y + 1, Z - 1, BED); put(X + 4, y + 1, Z + 1, FIRE); put(X + 4, y + 1, Z - 2, PLANKS); put(X + 4, y + 2, Z - 2, PLANKS); put(X + 5, y + 1, Z - 2, PLANKS); put(X - 1, y + 2, Z + 1, LAMP);
+  }
+}
+// every point of interest whose cell touches a box
+function poisNear(x0, z0, x1, z1) { const out = []; for (let gx = Math.floor(x0 / POI_CELL); gx <= Math.floor(x1 / POI_CELL); gx++) for (let gz = Math.floor(z0 / POI_CELL); gz <= Math.floor(z1 / POI_CELL); gz++) { const p = poiAt(gx, gz); if (p) out.push(p); } return out; }
+
 if (!GENW) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
   const h = heightAt(x, z); heights[x + z * W] = h;
   fillColumn(x, z, h, (y, b) => (core[cidx(x, y, z)] = b));
@@ -1030,6 +1092,7 @@ function genChunk(cx, cz) {
     const inCore = (x, z) => !GENW && x >= 0 && z >= 0 && x < W && z < D;
     for (let z = z0 - 3; z < z0 + CH + 3; z++) for (let x = x0 - 3; x < x0 + CH + 3; x++) {
       if (inCore(x, z) || (GENW && (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 12 || structAt(x, z, 4)))) continue;
+      { const pt = poiAt(Math.floor(x / POI_CELL), Math.floor(z / POI_CELL)); if (pt && Math.abs(x - pt.x) < 12 && Math.abs(z - pt.z) < 12) continue; }
       const r = hash2(x * 7 + 11, z * 13 - 5);
       if (r > 0.04) continue;
       const h0 = heightAt(x, z), bio = biomeAt(x, z);
@@ -1059,6 +1122,7 @@ function genChunk(cx, cz) {
       }
     }
     if (GENW) for (const st of STRUCTS) if (st.x + 14 >= x0 && st.x - 14 < x0 + CH && st.z + 14 >= z0 && st.z - 14 < z0 + CH) buildStruct(st, put);
+    for (const pt of poisNear(x0 - 12, z0 - 12, x0 + CH + 12, z0 + CH + 12)) if (pt.x + 11 >= x0 && pt.x - 11 < x0 + CH && pt.z + 11 >= z0 && pt.z - 11 < z0 + CH) buildPOI(pt, put);
   }
   // your own changes to this chunk
   const ch = chunkChanges.get(ckey(cx, cz)); if (ch) for (const [li, b] of ch) c.b[li] = b;
@@ -2268,9 +2332,6 @@ const GOALS = [
   { id: 'night', text: 'Survive your first night' },
   { id: 'door', text: 'Hang a Sliding Door (Build tab)' },
   { id: 'glass', text: 'Fit a Dune Glass window' },
-  { id: 'rover', text: 'Build a Rover and go for a drive' },
-  { id: 'skiff', text: 'Sail a Hover Skiff out on the water' },
-  { id: 'hopper', text: 'Fly a Skyhopper (Assembler)' },
   { id: 'furnace', text: 'Build and place a Furnace', ch: 2 },
   { id: 'ingot', text: 'Smelt Ferrite Ingots (ferrite is rusty ore)', ch: 2 },
   { id: 'power', text: 'Place a Solar Panel or Lumite Generator', ch: 2 },
@@ -2280,6 +2341,9 @@ const GOALS = [
   { id: 'pad', text: 'Place a Launch Pad under open sky', ch: 2 },
   { id: 'ship', text: 'Install every part of your starship', ch: 2 },
   { id: 'launch', text: 'Launch your starship', ch: 2 },
+  { id: 'rover', text: 'Build a Rover and go for a drive', ch: 2 },
+  { id: 'skiff', text: 'Sail a Hover Skiff out on the water', ch: 2 },
+  { id: 'hopper', text: 'Fly a Skyhopper (Assembler)', ch: 2 },
   { id: 'ashfall', text: 'Land on Ashfall, the red desert world', ch: 3 },
   { id: 'solarite', text: 'Mine golden Solarite on Ashfall', ch: 3 },
   { id: 'rime', text: 'Land on Rime, the ice moon', ch: 3 },
@@ -2306,7 +2370,7 @@ function renderGoals() {
   const open = ch4 ? [...pool.filter(g => g.ch === 4).slice(0, 3), ...pool.filter(g => g.ch !== 4)].slice(0, 5) : ch3 ? [...pool.filter(g => g.ch === 3).slice(0, 3), ...pool.filter(g => g.ch !== 3)].slice(0, 5)
     : [...pool.filter(g => !g.ch).slice(0, ch2 ? 2 : 5), ...pool.filter(g => g.ch).slice(0, 3)].slice(0, 5);
   goalEl.innerHTML = open.length ? open.map(g => `<li>○ ${g.text}</li>`).join('') : (done.has('earth') ? '<li>✓ You made it home. Keep exploring!</li>' : '<li>✓ Your ship is ready for the stars.</li>');
-  goalCountEl.textContent = done.size + '/' + GOALS.length;
+  goalCountEl.textContent = GOALS.filter(g => done.has(g.id)).length + '/' + GOALS.length;
   goalTitleEl.textContent = ch4 ? 'Ch. 4 · The journey home' : ch3 ? 'Ch. 3 · Explore the stars' : ch2 ? 'Ch. 2 · Reach the stars' : 'Ch. 1 · Survive';
 }
 function complete(id) {
@@ -2480,7 +2544,7 @@ if (saved) {
 }
 function save() {
   try {
-    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : WORLD_SYS, vs: [...visitedSys], cr: credits, disc: [...discovered], q: questState, mq: typeof mq !== 'undefined' && mq ? mq : saved && saved.mq, slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
+    const glob = { v: 1, wp: waypoint, dest: destSys, sys: flight && flight.on && flight.space ? SYS : WORLD_SYS, vs: [...visitedSys], cr: credits, disc: [...discovered], q: questState, mq: typeof mq !== 'undefined' && mq ? mq : saved && saved.mq, poi: typeof poiDone !== 'undefined' ? [...poiDone] : (saved && saved.poi) || [], sig: typeof sigDone !== 'undefined' ? [...sigDone].filter(k => +k.split(':')[2] === sigEpoch()) : [], slots, hp: Math.max(1, player.hp), food: player.food, day: clock.day, hour: clock.hour, placed, done: [...done], cam: [cam.yaw, cam.pitch, cam.first ? 1 : 0] };
     const local = {
       changes: [...changes.entries()], pos: flight && flight.on ? besideShip() : [player.pos.x, player.pos.y, player.pos.z], spawn: player.spawn,
       machines: [...machines].filter(([, m]) => m.b === DRILL).map(([i, m]) => [i, m.store]),
@@ -3078,7 +3142,7 @@ function updateShipModel() {
   shipModel.visible = !!pm || !!ship.at;
   if (!shipModel.visible) return;
   if (!launch) { if (ship.at) { shipModel.position.set(ship.at.x, ship.at.y, ship.at.z); shipModel.rotation.set(0, ship.at.yaw, 0); } else { shipModel.position.set(pm.x + 0.5, pm.y + 1, pm.z + 0.5); shipModel.rotation.set(0, 0, 0); } }
-  for (const k in shipParts) { const arr = shipParts[k]; const n = Math.ceil(arr.length * Math.min(1, ship.installed[k] / SHIP_NEEDS[k])); arr.forEach((m, i) => { const on = i < n; m.visible = true; m.userData.on = on; m.children.forEach(c => { if (c.userData.mat) c.material = on ? c.userData.mat : shipModel.userData.ghostMat; }); }); }
+  for (const k in shipParts) { const arr = shipParts[k]; const n = Math.ceil(arr.length * Math.min(1, ship.installed[k] / SHIP_NEEDS[k])); arr.forEach((m, i) => { const on = i < n || !pm; m.visible = true; m.userData.on = on; m.children.forEach(c => { if (c.userData.mat) c.material = on ? c.userData.mat : shipModel.userData.ghostMat; }); }); }
   shipModel.userData.ghost.visible = !shipComplete();
   shipModel.userData.pilot.visible = false;   // you sit in that seat when you fly
 }
@@ -3818,7 +3882,7 @@ buildGates('vesk');
 let credits = saved && saved.cr ? saved.cr : 0;
 const discovered = new Set(saved && saved.disc ? saved.disc : []);
 const crPill = document.getElementById('crPill');
-function addCredits(n, why) { credits = Math.max(0, credits + n); updateCr(); if (why) toast(why + (n > 0 ? ' +' : ' ') + n.toLocaleString() + ' cr'); }
+function addCredits(n, why) { credits = Math.max(0, credits + n); updateCr(); if (n > 0) SND.coin(); if (why) toast(why + (n > 0 ? ' +' : ' ') + n.toLocaleString() + ' cr'); }
 function updateCr() { crPill.hidden = credits <= 0; crPill.textContent = credits.toLocaleString() + ' cr'; }
 const MODS = [
   { id: 'hull', name: 'Hull plating', max: 3, info: l => 'Max hull ' + (100 + 50 * l) + '%', cost: [[600, { ingot: 6 }], [1500, { frame: 3, ingot: 6 }], [3500, { frame: 4, solarite: 6 }]] },
@@ -4261,6 +4325,7 @@ function mainQuestTalk(n, add) {
 }
 const R_ofs = n => ((n.look >>> 5) % 100) / 100;
 function vision(who, label, lines, then) {
+  if (/Chorus|Wayfarer/.test(who + label)) SND.choir();
   talking = talking || { name: who, sp: 'spacer', look: 1, station: null, arms: [] }; running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('talk');
   let i = 0; const step = () => {
     talkEl.log.textContent = label; talkEl.name.innerHTML = who.replace(/ (\S+)$/, ' <span>$1</span>'); talkEl.text.textContent = lines[i];
@@ -4285,7 +4350,7 @@ function updateMainQuest(dt) {
 }
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 function showMqEnd() {
-  document.getElementById('mqEndStats').textContent = 'You crossed ' + plural(visitedSys.size, 'star system') + ', landed on ' + plural([...done].filter(k => PLANET_CFG[k]).length, 'world') + ' and finished ' + plural(Object.values(questState).filter(q => q.s === 'done').length, 'side quest') + '.';
+  document.getElementById('mqEndStats').textContent = 'You crossed ' + plural(visitedSys.size, 'star system') + ', landed on ' + plural([...done].filter(k => PLANET_CFG[k]).length, 'world') + ', finished ' + plural(Object.values(questState).filter(q => q.s === 'done').length, 'side quest') + ' and explored ' + plural(poiDone.size, 'place') + '.';
   running = false; mouseDown = false; keys.clear(); document.exitPointerLock?.(); show('mqEnd');
 }
 screens.mqEnd = document.getElementById('mqEndScreen');
@@ -5304,7 +5369,12 @@ const SND = (() => {
     eng.g.gain.setTargetAtTime(on ? 0.045 + a * 0.006 : 0, t, 0.12); eng.ng.gain.setTargetAtTime(on ? 0.05 + a * 0.012 : 0, t, 0.2);   // tyres and air on the move
   }
   const level = () => { if (!meter) return -1; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let r = 0; for (const v of d) r += v * v; return Math.sqrt(r / d.length); };
-  return { level, musicState: () => [M.state, M.theme && M.theme.lead, M.danger.toFixed(2)], ship, chirp, engine, door, init, update, setVol, get vols() { return [musicVol, sfxVol]; }, step, hit, brk, place, pickup, hurt, eat, craft, goal, click, warn, swing, splash, mite, miteDie, grazer, thump, drill, launch, sleepy };
+  // discoveries: a rising shimmer; a sonar ping for signals in space; a choir swell for visions
+  const discover = () => { [0, 4, 7, 11, 14].forEach((d, i) => fm({ f: mtof(72 + d), ratio: 2.01, index: 1.1, d: 1.4, v: 0.045, when: i * 0.07, bus: uiBus, pan: -0.5 + i * 0.25 })); noise({ f: 6000, type: 'highpass', a: 0.2, d: 0.9, v: 0.025, bus: uiBus }); };
+  const ping = () => { if (!ac) return; [0, 0.42].forEach((w, i) => { tone({ f: 1320, f2: 1180, type: 'sine', a: 0.004, d: 0.9, v: 0.07 / (i + 1), when: w, bus: uiBus }); tone({ f: 2640, type: 'sine', a: 0.004, d: 0.3, v: 0.015 / (i + 1), when: w, bus: uiBus }); }); };
+  const choir = () => { if (!ac) return; [57, 64, 69, 72, 76].forEach((m, i) => { tone({ f: mtof(m), type: 'sawtooth', a: 1.2, d: 3.2, v: 0.018, when: i * 0.12, bus: uiBus, filter: 900 + i * 150, detune: (i % 2 ? 7 : -7) }); }); tone({ f: mtof(45), type: 'sine', a: 1.5, d: 3.5, v: 0.08, bus: uiBus }); };
+  const coin = () => { ui({ f: 1568, type: 'triangle', d: 0.08, v: 0.05 }); ui({ f: 2093, type: 'triangle', d: 0.18, v: 0.045, when: 0.07 }); };
+  return { discover, ping, choir, coin, level, musicState: () => [M.state, M.theme && M.theme.lead, M.danger.toFixed(2)], ship, chirp, engine, door, init, update, setVol, get vols() { return [musicVol, sfxVol]; }, step, hit, brk, place, pickup, hurt, eat, craft, goal, click, warn, swing, splash, mite, miteDie, grazer, thump, drill, launch, sleepy };
 })();
 {
   const mv = document.getElementById('musicVol'), sv = document.getElementById('sfxVol');
@@ -5402,6 +5472,7 @@ function mapMarkers() {
     else if (s.type === 'waystone') out.push({ key: 'waystone', label: 'Waystone', short: 'Y', color: '#ffd27a', x: s.x + 0.5, z: s.z + 0.5 });
     else if (HERE_Q.some(q => q.type === 'site' && questState[q.id] && questState[q.id].s === 'active')) out.push({ key: 'site', label: 'Quest site', short: '!', color: '#ff6a6a', x: s.x + 0.5, z: s.z + 0.5 });
   }
+  if (typeof poiMarkers === 'function' && typeof poiNear !== 'undefined') out.push(...poiMarkers());
   if (player.spawn) out.push({ key: 'base', label: 'Base', short: 'B', color: '#ff9b3d', x: player.spawn.x, z: player.spawn.z });
   for (const rv of rovers) {
     if (rv === player.riding) continue;
@@ -5428,16 +5499,168 @@ const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 let compassT = 0;
 // ---- space navigation: a compass relative to your ship, on-screen markers and a waypoint you pick on the star system map (or with T)
 const _sunV = new THREE.Vector3();
+// ---------- Adventure everywhere: points of interest on foot, and signals drifting in every star system ----------
+var poiDone = new Set(saved && saved.poi || []), sigDone = new Set(saved && saved.sig || []);
+const LORE_WAYFARER = [
+  'The stone is warm. Glyphs crawl across it like frost in reverse, and a voice that is many voices says: "We walked here before the stars had names."',
+  '"Each world we touched, we left a door. Each door, a note. Together, a song that leads home."',
+  'Carved in a script that shifts as you read it: "The road does not end. It only waits for feet."',
+  'A pulse of light runs down the stone and into the ground. For a moment you can feel every Waystone in the galaxy, faint as distant bells.',
+  '"We were not the first to wander. We will not be the last. Listen for the Chorus, traveller."',
+  'You see, as if remembered: tall figures in pale cloaks, setting a stone upright under a sky with two moons.',
+  '"Hunger made us travellers. Wonder kept us travelling. Grief gave us the song."',
+  'The glyphs here are scratched out and rewritten many times, as if someone argued with themselves for a thousand years.',
+];
+const LORE_LOGS = [
+  ['Pilot\'s log, day 14', 'Coolant line split on approach. Set her down hard. Beacon\'s working, radio isn\'t. If you\'re reading this, the spare parts are yours. I walked toward the lights to the north.'],
+  ['Survey drone memory', 'SAMPLE 2207: soil rich in lumite traces. SAMPLE 2208: unknown spore. SAMPLE 2209: subject approached drone. Subject was curious. Subject was LARGE.'],
+  ['Prospector\'s note', 'Struck a vein of skyglass you wouldn\'t believe. Couldn\'t carry it all. Left the rest for whoever has stronger arms than me.'],
+  ['Trader\'s ledger', 'Owed: 40 cr to the Lantern Exchange. Owed: 3 favours to a Korrth named Dorr. Owed: an apology to my sister. Paid: none of the above.'],
+  ['Scout\'s journal', 'The creatures here move in herds at dusk. They hum when they\'re calm. Learned to hum back. I think they like me now. Or they\'re hungry.'],
+  ['Colony recording', 'This is Farmstead Nine. The crops took. The children laugh at the purple sky. We are staying. Tell the Waystation we are staying.'],
+  ['Engineer\'s scrawl', 'If the reactor glows blue, good. If it glows white, run. If it sings, that\'s not the reactor. That\'s something else. Do not answer it.'],
+  ['Unsent message', 'Mira, the stars out here are wrong in the most beautiful way. I found a stone that hums. I think it was waiting for someone. I think it was waiting for me.'],
+  ['Courier\'s manifest', 'Cargo: 6 crates, contents classified. Destination: Sol Gateway. Status: crates opened by local wildlife. Contents: apparently delicious.'],
+  ['Research station memo', 'Reminder: the anomaly in sector four is NOT a snack dispenser, no matter what it sounds like at night. — Dr. I. Marrow'],
+];
+const POI_TALK = { ruin: 'A Wayfarer ruin', monolith: 'A Wayfarer monolith', wreck: 'A crash site', camp: 'An abandoned camp' };
+// loot grows with how far you've come, so a lucky find early on doesn't skip the story
+function lootTier() { return done.has('launch') ? 2 : done.has('pick') ? 1 : 0; }
+const LOOT = [
+  [['scrap', 2, 4], ['stalk', 2, 5], ['lumite', 1, 3], ['crystal', 1, 2], ['roast', 1, 2], ['planks', 2, 4]],
+  [['ferro', 3, 6], ['ingot', 1, 3], ['wire', 1, 3], ['lumite', 2, 5], ['crystal', 2, 3], ['lens', 1, 1], ['circuit', 1, 1], ['steak', 1, 2]],
+  [['ingot', 3, 6], ['circuit', 1, 3], ['solarite', 2, 4], ['cryolite', 2, 4], ['cell', 1, 2], ['patch', 1, 1], ['wire', 2, 4], ['lens', 1, 2]],
+];
+function giveLoot(R, n, extra) {
+  const tier = lootTier(), got = new Map();
+  for (let i = 0; i < n; i++) { const [id, a, b] = LOOT[tier][Math.floor(R() * LOOT[tier].length)]; got.set(id, (got.get(id) || 0) + a + Math.floor(R() * (b - a + 1))); }
+  if (extra) for (const [id, k] of extra) got.set(id, (got.get(id) || 0) + k);
+  for (const [id, k] of got) addItem(id, k);
+  SND.pickup(); return [...got].map(([id, k]) => k + ' ' + ITEMS[id].name).join(', ');
+}
+function foundPOI(p) {
+  poiDone.add(p.id); const R = seededRng(p.seed + 99), [name] = POI_INFO[p.type], cr = lootTier() >= 2 ? 40 + Math.floor(R() * 120) : 0;
+  SND.discover(); const n = [...poiDone].filter(k => k.startsWith('poi:')).length;
+  const finish = () => { const got = giveLoot(R, p.type === 'cache' ? 3 : p.type === 'geode' ? 1 : 2, p.type === 'cache' && lootTier() >= 2 && R() < 0.3 ? [['warpcell', 1]] : null);
+    toast(name + ' explored: ' + got); if (cr) addCredits(cr, 'Discovery logged'); if (n % 5 === 0) toast('Explorer: ' + n + ' places discovered'); save(); };
+  if (p.type === 'monolith' || p.type === 'ruin') {
+    const a = Math.floor(R() * LORE_WAYFARER.length), b = (a + 1 + Math.floor(R() * (LORE_WAYFARER.length - 1))) % LORE_WAYFARER.length;
+    vision('The Chorus', POI_TALK[p.type] + ' · ' + (PCFG ? PCFG.name : 'this world'), [LORE_WAYFARER[a], LORE_WAYFARER[b]], finish);
+  } else if (p.type === 'wreck' || p.type === 'camp') {
+    const [t, line] = LORE_LOGS[Math.floor(R() * LORE_LOGS.length)]; vision(t, POI_TALK[p.type], [line], finish);
+  } else { finish(); if (p.type === 'geode') toast('The geode is lined with crystal and ore. Mine it out'); }
+}
+let poiT = 0, poiNear = [];
+function updatePOI(dt) {
+  if ((poiT -= dt) > 0) return; poiT = 0.5;
+  if (flight.on || player.dead) { poiNear = []; return; }
+  const p = player.riding ? player.riding.pos : player.pos, R = 300;
+  poiNear = poisNear(p.x - R, p.z - R, p.x + R, p.z + R).filter(q => !poiDone.has(q.id)).map(q => ({ q, d: Math.hypot(q.x + 0.5 - p.x, q.z + 0.5 - p.z) })).filter(o => o.d < R).sort((a, b) => a.d - b.d).slice(0, 3);
+  const c = poiNear[0]; if (c && c.d < (c.q.type === 'geode' ? 6 : 4.5) && Math.abs(p.y - c.q.y - 1) < 6 && !talking) foundPOI(c.q);
+}
+function poiMarkers() { return poiNear.map(({ q }) => ({ key: q.id, label: POI_INFO[q.type][0], short: '?', color: POI_INFO[q.type][1], x: q.x + 0.5, z: q.z + 0.5 })); }
+
+// ---- signals in space: derelicts, drifting cargo, distress calls and anomalies. A fresh set turns up every 40 minutes
+const SIG_TYPES = { derelict: { name: 'Derelict freighter', r: 36, col: '#ffb84a' }, cargo: { name: 'Drifting cargo', r: 16, col: '#ffd34a' }, distress: { name: 'Distress beacon', r: 20, col: '#ff6a6a' }, anomaly: { name: 'Strange anomaly', r: 28, col: '#c79bff' } };
+const SIGS = {}, sigEpoch = () => Math.floor(Date.now() / 2.4e6);
+const sigMat = c => new THREE.MeshLambertMaterial({ color: c }), sigGlow = c => new THREE.MeshBasicMaterial({ color: c });
+function sigBox(G, w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); G.add(m); return m; }
+function sigModel(kind, R) {
+  const G = new THREE.Group(); G.userData.spin = (R() - 0.5) * 0.25;
+  if (kind === 'derelict') {   // a long freighter broken in two, with a few windows still lit
+    const hull = sigMat(0x6a707c), dark = sigMat(0x3a3f48), orange = sigMat(0xd8762e), win = sigGlow(0xffc070);
+    sigBox(G, 14, 12, 26, hull, 0, 0, -16); sigBox(G, 12, 10, 20, hull, 2, 3, 14, 0.25, 0.35, 0.2); sigBox(G, 16, 4, 6, orange, 0, 7, -22); sigBox(G, 6, 6, 8, dark, 0, -8, -10);
+    for (let i = 0; i < 9; i++) sigBox(G, 1.6, 1.6, 0.6, win, -7.2 + (i % 2) * 14.4, 2 - (i % 3) * 2.5, -26 + i * 2.4, 0, i % 2 ? Math.PI : 0, 0);
+    for (let i = 0; i < 14; i++) sigBox(G, 1 + R() * 3, 1 + R() * 3, 1 + R() * 3, R() < 0.3 ? orange : hull, (R() - 0.5) * 30, (R() - 0.5) * 24, (R() - 0.5) * 20, R() * 3, R() * 3, R() * 3);
+    sigBox(G, 10, 10, 6, dark, 0, 0, -31); for (const s of [-3, 3]) sigBox(G, 3, 3, 1, sigGlow(0x3a2a60), s, 0, -34.2); G.scale.setScalar(1.6);
+  } else if (kind === 'cargo') {   // a spill of crates from a torn container
+    const cols = [0xd8762e, 0xe8ecf2, 0x2fb4a0, 0x3a3f48];
+    for (let i = 0; i < 7; i++) { const c = sigBox(G, 4, 4, 4, sigMat(cols[i % 4]), (R() - 0.5) * 22, (R() - 0.5) * 14, (R() - 0.5) * 22, R() * 3, R() * 3, 0); sigBox(c, 4.2, 0.6, 0.6, sigGlow(0x5ff0d0), 0, 1.4, 0); }
+  } else if (kind === 'distress') {   // a small damaged ship with a blinking beacon
+    const hull = sigMat(0xe8ecf2), blue = sigMat(0x2f6ad8);
+    sigBox(G, 6, 3, 12, hull, 0, 0, 0); sigBox(G, 16, 0.8, 4, blue, 0, 0, 2); sigBox(G, 4, 2, 4, sigMat(0x1a2a3a), 0, 2, -3); sigBox(G, 1.5, 4, 3, blue, 0, 2.5, 5);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), sigGlow(0xff3030)); b.position.set(0, 4.8, 0); G.add(b); G.userData.blink = b;
+    for (let i = 0; i < 6; i++) sigBox(G, 0.8 + R(), 0.8 + R(), 0.8 + R(), hull, (R() - 0.5) * 18, (R() - 0.5) * 10, (R() - 0.5) * 18, R() * 3, R() * 3, 0); G.scale.setScalar(1.5);
+  } else {   // an anomaly: a slowly turning lattice around a bright core
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(7, 0), sigGlow(0xe6d0ff)); G.add(core);
+    const cage = new THREE.Mesh(new THREE.IcosahedronGeometry(15, 1), new THREE.MeshBasicMaterial({ color: 0xa070ff, wireframe: true, transparent: true, opacity: 0.7 })); G.add(cage);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(24, 20, 14), new THREE.MeshBasicMaterial({ color: 0x7040c0, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending })); G.add(halo);
+    G.userData.pulse = halo; G.userData.cage = cage; G.userData.spin = 0.3;
+  }
+  return G;
+}
+function sigsFor(sys) {
+  const ep = sigEpoch(); let S = SIGS[sys]; if (S && S.epoch === ep) return S.list;
+  if (S && S.G.parent) S.G.parent.remove(S.G);
+  const R = seededRng('sig:' + sys + ':' + ep), G = new THREE.Group(), list = [], L = SYS_PL[sys] || [], st = STATIONS[sys], d = SYSDEF[sys], sun = new THREE.Vector3(...d.sun);
+  const kinds = ['derelict', 'cargo', 'distress', 'anomaly', R() < 0.5 ? 'cargo' : 'derelict'];
+  kinds.forEach((k, i) => {
+    let pos = null;
+    for (let t = 0; t < 300 && !pos; t++) {
+      const a = R() * Math.PI * 2, dd = 900 + R() * 3600, q = new THREE.Vector3(300 + Math.cos(a) * dd, (R() - 0.5) * 1200, -1500 + Math.sin(a) * dd * 0.85);
+      if (L.some(P => P.pos.distanceTo(q) < P.r + 280) || (st && st.pos.distanceTo(q) < 320) || q.distanceTo(sun) < d.sr * 2 + 500 || q.length() > 5600 || list.some(o => o.pos.distanceTo(q) < 500)) continue;
+      pos = q;
+    }
+    if (!pos) return;
+    const m = sigModel(k, R); m.position.copy(pos); m.rotation.set(R() * 3, R() * 3, 0); G.add(m);
+    const code = String.fromCharCode(65 + Math.floor(R() * 26)) + '-' + (10 + Math.floor(R() * 89));
+    list.push({ id: 'sig:' + sys + ':' + ep + ':' + i, kind: k, name: SIG_TYPES[k].name + ' ' + code, pos, r: SIG_TYPES[k].r, model: m, seed: Math.floor(R() * 1e9) });
+  });
+  (SYS_G[sys] || spaceScene).add(G); SIGS[sys] = { epoch: ep, list, G };
+  for (const s of list) if (sigDone.has(s.id)) sigSpent(s);
+  return list;
+}
+function sigSpent(s) { s.spent = true; if (s.kind === 'cargo') s.model.visible = false; if (s.model.userData.blink) s.model.userData.blink.visible = false; if (s.kind === 'anomaly') s.model.visible = false; }
+const PILOTS = ['Captain Hollis Marsh', 'Navigator Yara Quill', 'Ael-thiel, a Vael courier', 'Grum Ironhide', 'Unit K-212', 'Tamsin Okafor, freelance hauler', 'Dr. Iver Sato'];
+const DISTRESS = [
+  ['"Mayday, mayday! Reactor scram, life support on batteries. Oh thank the stars, a ship!"', '"You\'ve got a steady hand with a tether. Take this, it\'s the least I can do. Fly safe out there."'],
+  ['"...hello? I\'ve been drifting for three days. I was starting to talk to the coffee machine."', '"Jump-start worked! Here, take my spare cargo. And if you see a coffee machine, tell it I said goodbye."'],
+  ['"Pirates hit my convoy and left me spinning. They took everything but my pride. And these crates they missed."', '"I owe you. Remember the name if you\'re ever at the Lantern Exchange."'],
+  ['"My navigation core is fried. I can see the station but I can\'t steer to it. Can you give me a heading?"', '"Course locked. You\'re a lifesaver, friend. Here, I picked this up on the way."'],
+];
+const ANOMALY = [
+  ['The lattice turns to face you. Your instruments fill with a single sustained note, the same one the Waystones sing.', 'When it fades, your fuel gauges read full and the hull seams have knitted shut. Something out here is looking after travellers.'],
+  ['Light pours through the cockpit and for a heartbeat you see the whole galaxy as a map of threads, every Waystone a knot of gold.', 'Then it is gone, and your ship hums like it has just been tuned.'],
+  ['"Wanderer," the Chorus says, from everywhere and nowhere. "Keep going. The song is not finished."', 'The anomaly folds in on itself and vanishes. Your ship feels lighter, stronger.'],
+];
+let sigT = 0; const _sp = new THREE.Vector3(), _sq = new THREE.Vector3();
+function updateSignals(dt) {
+  const inSpace = flight.on && flight.space;
+  for (const sys in SIGS) { const S = SIGS[sys]; if (sys !== SYS) continue; for (const s of S.list) { const u = s.model.userData; s.model.rotation.y += dt * u.spin; if (u.blink) u.blink.material.color.setHex(Math.sin(performance.now() / 180) > 0.3 ? 0xff3030 : 0x401010); if (u.pulse) u.pulse.scale.setScalar(1 + Math.sin(performance.now() / 600) * 0.12); if (u.cage) u.cage.rotation.x += dt * 0.4; } }
+  if (!inSpace || flight.warp || talking) { _sp.copy(flight.pos); return; }
+  const list = sigsFor(SYS);
+  for (const s of list) {
+    if (s.spent) continue;
+    // closest approach along this frame's path, so a fast pass still counts
+    _sq.subVectors(flight.pos, _sp); const L2 = _sq.lengthSq(); let t = L2 > 0 ? _sq.dot(_sp.clone().negate().add(s.pos)) / L2 : 0; t = Math.max(0, Math.min(1, t));
+    const d = _sp.clone().addScaledVector(_sq, t).distanceTo(s.pos);
+    if (d < s.r + 26) { resolveSignal(s); break; }
+    if (!s.pinged && flight.pos.distanceTo(s.pos) < 900) { s.pinged = true; SND.ping(); toast('Signal detected: ' + s.name + '. Fly close to investigate'); }
+  }
+  _sp.copy(flight.pos);
+}
+function resolveSignal(s) {
+  sigDone.add(s.id); sigSpent(s); const R = seededRng(s.seed), f = flight; f.pulse = false; f.charge = 0; f.speed = Math.min(f.speed, 40); SND.discover();
+  const loot = (n, extra) => giveLoot(R, n, extra);
+  if (s.kind === 'cargo') { toast('Cargo recovered: ' + loot(3, R() < 0.25 ? [['warpcell', 1]] : null)); save(); return; }
+  if (s.kind === 'derelict') { const [t, line] = LORE_LOGS[Math.floor(R() * LORE_LOGS.length)]; vision(t, 'Salvage · ' + s.name, ['Your scanners pick through the wreck. One data core still holds a recording.', line], () => { toast('Salvaged: ' + loot(3)); addCredits(150 + Math.floor(R() * 200), 'Salvage rights'); save(); }); return; }
+  if (s.kind === 'distress') { const lines = DISTRESS[Math.floor(R() * DISTRESS.length)], who = PILOTS[Math.floor(R() * PILOTS.length)]; vision(who, 'Distress call · ' + s.name, lines, () => { toast('Gift: ' + loot(2, R() < 0.4 ? [['warpcell', 1]] : [['patch', 1]])); addCredits(200 + Math.floor(R() * 250), 'Rescue reward'); save(); }); return; }
+  const lines = ANOMALY[Math.floor(R() * ANOMALY.length)];
+  vision('The Chorus', 'Anomaly · ' + s.name, lines, () => { ship.fuel = 100; ship.hull = maxHull(); addCredits(100 + Math.floor(R() * 200), 'Anomaly data'); save(); });
+}
+var SIG_READY = true;
 function spaceBodies() {
   const d = SYSDEF[SYS], out = PLANETS.map(P => ({ name: P.key === 'home' ? 'Your world' : P.name === 'the gas giant' ? 'Gas giant' : P.name.replace(/^the /, 'The '), pos: P.pos, r: P.r, col: P.col || '#cccccc', land: !!P.key }));
   out.push({ name: d.name + (d.sun2 ? ' (twin suns)' : ' (sun)'), pos: _sunV.set(...d.sun).clone(), r: d.sr, col: d.css, sun: true });
   for (const g of SYS_GATES[SYS] || []) out.push({ name: gateName(g.to), pos: g.pos, r: 40, col: '#6ff0ff', gate: true, to: g.to });
   const st = STATIONS[SYS]; if (st) out.push({ name: st.name, pos: st.pos, r: st.r, col: '#7dffcf', station: true });
+  if (typeof SIG_READY !== 'undefined' && SIG_READY) for (const sg of sigsFor(SYS)) if (!sg.spent) out.push({ name: sg.name, pos: sg.pos, r: sg.r, col: SIG_TYPES[sg.kind].col, signal: sg });
   return out;
 }
 const wpBody = () => waypoint && waypoint.sys === SYS ? spaceBodies().find(b => b.name === waypoint.name) : null;
 // the Planet scanner upgrade adds a survey of each landable world to the star system map
 function scanText(b) {
+  if (b.signal) return 'Unidentified signal. Fly close to investigate. ';
   if (b.station) return 'Station: trade, repairs and ship upgrades. Fly into the lit docking bay, or ' + (IS_TOUCH ? 'tap Use' : 'right-click') + ' nearby. ';
   const P = PLANETS.find(P => P.pos === b.pos); if (!P || !P.key || P.key === 'earth') return '';
   const c = PLANET_CFG[P.key];
@@ -5884,7 +6107,7 @@ function frame(now) {
   stateEl.textContent = flight.on ? flightHUD() : player.flying ? 'Flying' : player.riding ? player.riding.name + ' · Fuel ' + (CREATIVE ? '∞' : Math.round(player.riding.fuel) + '%') : player.pos.y + 0.7 < WATER_SURF ? 'Swimming' : player.food <= 0 ? 'Starving' : player.grounded ? 'On foot' : 'Airborne';
   if (nameTimer > 0) { nameTimer -= dt; if (nameTimer <= 0) itemNameEl.style.opacity = 0; }
   beacon.material.opacity = 0.2 + Math.sin(now / 500) * 0.08;
-  updatePolish(dt); SND.update(dt); updateCompass(); if (running) { checkDiscoveries(dt); updateQuests(dt); updateNPCs(dt); updateMainQuest(dt); }
+  updatePolish(dt); SND.update(dt); updateCompass(); if (running) { checkDiscoveries(dt); updateQuests(dt); updateNPCs(dt); updateMainQuest(dt); updatePOI(dt); } updateSignals(dt);
   { const vp = flight.on ? flight.pos : player.pos, inSp = flight.on && flight.space; MOTES.update(dt, inSp ? '' : biomeAt(vp.x, vp.z).name, daylight, inSp ? 0 : 1 - Math.pow(0.8, 15 - lightAt(0, Math.floor(vp.x), Math.max(0, Math.min(H - 1, Math.floor(vp.y + 1))), Math.floor(vp.z), 15)), weather.state === 'storm', inSp); }
   if ((biomeT -= dt) <= 0) {   // which biome you are in, with a note when you cross into a new one
     biomeT = 0.5; const inSpace = flight.on && flight.space, vp = flight.on ? flight.pos : player.pos, bio = biomeAt(vp.x, vp.z);
@@ -5907,7 +6130,7 @@ renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 let castT = 0; const _sunW = new THREE.Vector3();
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer' || c.kind === 'flyer').forEach(c => { const p = landSpot(12, 45, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 2 + rand() * 4; });
-window.__game = { sky, mq: () => mq, mqAdvance, MQ, worldQuests, addItemX: (i, n) => addItem(i, n), npcs: () => npcs, talkTo, STRUCTS, questState, HERE_Q, openQuestLog, station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
+window.__game = { poisNear, poiDone: () => poiDone, sigsFor, resolveSignal, POI_CELL, done, sky, mq: () => mq, mqAdvance, MQ, worldQuests, addItemX: (i, n) => addItem(i, n), npcs: () => npcs, talkTo, STRUCTS, questState, HERE_Q, openQuestLog, station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
