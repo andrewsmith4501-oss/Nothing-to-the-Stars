@@ -1114,10 +1114,18 @@ window.addEventListener('resize', resize); resize();
 // Sky: gradient dome, stars, a ringed gas giant, two moons and a small white sun. It follows the camera.
 const sky = new THREE.Group(); scene.add(sky);
 const skyMat = new THREE.ShaderMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false,
-  uniforms: { tint: { value: new THREE.Color(1, 1, 1) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0, 0, 0) }, duskCol: { value: new THREE.Color(0, 0, 0) }, hq: { value: 0 } },
+  uniforms: { tint: { value: new THREE.Color(1, 1, 1) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0, 0, 0) }, duskCol: { value: new THREE.Color(0, 0, 0) }, hq: { value: 0 }, night: { value: 0 }, nebA: { value: new THREE.Color(0.55, 0.25, 0.85) }, nebB: { value: new THREE.Color(0.15, 0.7, 0.85) }, nebAx: { value: new THREE.Vector3(0.35, 0.55, 0.76).normalize() } },
   vertexShader: 'varying vec3 vCol; varying vec3 vDir; void main() { vCol = color; vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform vec3 tint; uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 duskCol; uniform float hq; varying vec3 vCol; varying vec3 vDir;
+  fragmentShader: `uniform vec3 tint; uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 duskCol; uniform float hq; uniform float night; uniform vec3 nebA; uniform vec3 nebB; uniform vec3 nebAx; varying vec3 vCol; varying vec3 vDir;
+    float sh(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float sn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(sh(i), sh(i + vec3(1, 0, 0)), f.x), mix(sh(i + vec3(0, 1, 0)), sh(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(sh(i + vec3(0, 0, 1)), sh(i + vec3(1, 0, 1)), f.x), mix(sh(i + vec3(0, 1, 1)), sh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
     void main() { vec3 c = vCol * tint;
+      { vec3 d = normalize(vDir); float up = smoothstep(0.02, 0.35, d.y);   // a nebula band across the sky, strongest at night but faint by day too
+        float g = dot(d, nebAx), band = exp(-g * g * 9.0);
+        vec3 p = d * 3.2; float n = sn(p) * 0.5 + sn(p * 2.1 + 5.3) * 0.3 + sn(p * 4.3 + 9.1) * 0.2;
+        float neb = band * smoothstep(0.38, 0.75, n + band * 0.25) * up;
+        c += mix(nebA, nebB, smoothstep(0.4, 0.7, sn(p * 1.3 + 2.0))) * neb * (0.12 + 0.5 * night); }
       if (hq > 0.5) { vec3 d = normalize(vDir); float mu = max(dot(d, sunDir), 0.0), band = 1.0 - smoothstep(-0.05, 0.4, abs(d.y + 0.03));
         c += duskCol * band * (0.35 + 0.65 * pow(mu, 3.0)); c += sunCol * (pow(mu, 10.0) * 0.32 + pow(mu, 90.0) * 0.6 + pow(mu, 900.0) * 2.0); c *= 1.0 - 0.25 * smoothstep(0.0, -0.4, d.y); }
       gl_FragColor = vec4(c, 1.0); }` });
@@ -1138,17 +1146,59 @@ const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(16, 16, 10), new THREE.M
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
   sky.add(new THREE.Points(sg, starMat));
   const SR = GENW ? seededRng('sky:' + PLANET) : null;   // generated worlds each get their own big neighbour in the sky
-  const giant = new THREE.Group(); giant.position.set(-260, 210, -380); sky.add(giant);
-  let pa = new THREE.Color(0xe0a36b), pb = new THREE.Color(0xa45d5a);
-  if (SR) { const a = SR() * Math.PI * 2, el = 0.25 + SR() * 0.45; giant.position.set(Math.cos(a) * 470 * Math.cos(el), 470 * Math.sin(el), Math.sin(a) * 470 * Math.cos(el)); giant.lookAt(0, 0, 0); giant.scale.setScalar(0.45 + SR() * 0.8); const h = SR() * 360; pa = new THREE.Color(...hslShift([224, 163, 107], h, 0.6 + SR() * 0.6, 1).map(v => v / 255)); pb = new THREE.Color(...hslShift([164, 93, 90], h + 30, 0.8, 1).map(v => v / 255)); giant.visible = SR() < 0.75; }
-  const pg = new THREE.SphereGeometry(90, 40, 24); const pc = [];
-  for (let i = 0; i < pg.attributes.position.count; i++) { const y = pg.attributes.position.getY(i) / 90; const c = pa.clone().lerp(pb, 0.5 + 0.5 * Math.sin(y * 11)); pc.push(c.r, c.g, c.b); }
-  pg.setAttribute('color', new THREE.Float32BufferAttribute(pc, 3));
-  giant.add(new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })));
-  const ring = new THREE.Mesh(new THREE.RingGeometry(115, 170, 64), new THREE.MeshBasicMaterial({ color: 0xf1d3a8, side: THREE.DoubleSide, transparent: true, opacity: 0.45, fog: false, depthWrite: false }));
-  ring.rotation.x = Math.PI / 2.4; ring.rotation.y = 0.35; giant.add(ring); if (SR) { ring.visible = SR() < 0.5; ring.rotation.y = SR() * 2; }
-  const moon = (r, c, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 12), new THREE.MeshBasicMaterial({ color: c, fog: false })); m.position.set(x, y, z); sky.add(m); };
-  moon(14, 0xd8e6ef, 320, 260, -260); moon(8, 0x9fe0d0, 380, 180, -150);
+  // a huge swirling gas giant, drawn in chunky pixels to match the blocks: domain-warped bands, storms, a lit side and a glowing rim
+  const NOISE = `
+    float hh(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float vn3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(hh(i), hh(i + vec3(1, 0, 0)), f.x), mix(hh(i + vec3(0, 1, 0)), hh(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(hh(i + vec3(0, 0, 1)), hh(i + vec3(1, 0, 1)), f.x), mix(hh(i + vec3(0, 1, 1)), hh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+    float fb3(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += vn3(p) * a; p = p * 2.03 + 11.7; a *= 0.5; } return s; }`;
+  const giantMat = new THREE.ShaderMaterial({ fog: false,
+    uniforms: { ca: { value: new THREE.Color() }, cb: { value: new THREE.Color() }, rainbow: { value: 1 }, seed: { value: 0 }, sunDir: skyMat.uniforms.sunDir, time: { value: 0 }, atmo: { value: new THREE.Color(0.55, 0.8, 1.0) } },
+    vertexShader: 'varying vec3 vN; varying vec3 vW; void main() { vN = normal; vW = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 ca; uniform vec3 cb; uniform float rainbow; uniform float seed; uniform vec3 sunDir; uniform float time; uniform vec3 atmo; varying vec3 vN; varying vec3 vW;` + NOISE + `
+      void main() {
+        vec3 n = normalize(vN);
+        vec3 q = floor(n * 64.0) / 64.0;   // chunky pixels across the disc
+        float lat = q.y, w = fb3(q * 3.0 + seed + vec3(time * 0.01, 0.0, 0.0));
+        float swirl = fb3(q * 7.0 + w * 2.2 + seed * 2.0);
+        float band = lat * 6.5 + w * 2.4 + swirl * 1.3;
+        vec3 rb = 0.62 + 0.3 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + band * 0.12 + seed * 0.1));   // iridescent colour bands
+        vec3 tan = mix(ca, cb, 0.5 + 0.5 * sin(band * 1.7));
+        vec3 col = mix(tan, rb, rainbow);
+        col *= 0.86 + 0.2 * sin(band * 5.0 + swirl * 4.0);   // fine bands inside the colours
+        col = mix(col, vec3(0.96, 0.95, 1.0), 0.14);
+        float storm = smoothstep(0.82, 0.95, 1.0 - length(q - normalize(vec3(0.5, -0.25, 0.83))) * 2.2);   // a great storm
+        col = mix(col, vec3(1.0, 0.92, 0.8), storm * 0.7 + smoothstep(0.62, 0.75, swirl) * 0.35);
+        float l = dot(normalize(vW), sunDir), lit = smoothstep(-0.25, 0.45, l);
+        col *= 0.3 + 0.85 * lit;
+        gl_FragColor = vec4(col, 1.0);
+      }` });
+  // soft halo of atmosphere around it
+  const haloMat = new THREE.ShaderMaterial({ fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
+    uniforms: { atmo: giantMat.uniforms.atmo, sunDir: skyMat.uniforms.sunDir },
+    vertexShader: 'varying vec3 vW; varying vec3 vV; void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vW = normalize(mat3(modelMatrix) * normal); vV = normalize(wp.xyz - cameraPosition); gl_Position = projectionMatrix * viewMatrix * wp; }',
+    fragmentShader: 'uniform vec3 atmo; uniform vec3 sunDir; varying vec3 vW; varying vec3 vV; void main() { float f = pow(max(dot(vW, vV), 0.0), 1.3); float lit = 0.3 + 0.7 * smoothstep(-0.3, 0.6, dot(vW, sunDir)); gl_FragColor = vec4(atmo * f * 0.85 * lit, 1.0); }' });
+  const giant = new THREE.Group(); giant.position.set(-210, 240, -300); sky.add(giant); giant.lookAt(0, 0, 0);
+  let pa = new THREE.Color(0xe0a36b), pb = new THREE.Color(0xa45d5a), rainbow = 1, gs = 1.6;
+  if (SR) { const a = SR() * Math.PI * 2, el = 0.25 + SR() * 0.45; giant.position.set(Math.cos(a) * 470 * Math.cos(el), 470 * Math.sin(el), Math.sin(a) * 470 * Math.cos(el)); giant.lookAt(0, 0, 0); gs = 0.8 + SR() * 1.0; const h = SR() * 360; pa = new THREE.Color(...hslShift([224, 163, 107], h, 0.6 + SR() * 0.6, 1).map(v => v / 255)); pb = new THREE.Color(...hslShift([164, 93, 90], h + 30, 0.8, 1).map(v => v / 255)); rainbow = SR() < 0.35 ? 1 : SR() * 0.35; giant.visible = SR() < 0.8; }
+  giant.scale.setScalar(gs);
+  giantMat.uniforms.ca.value.copy(pa); giantMat.uniforms.cb.value.copy(pb); giantMat.uniforms.rainbow.value = rainbow; giantMat.uniforms.seed.value = SR ? SR() * 40 : 3.7;
+  giantMat.uniforms.atmo.value.setRGB(0.45 + pa.r * 0.4, 0.6 + pa.g * 0.3, 1.0);
+  giant.add(new THREE.Mesh(new THREE.SphereGeometry(90, 48, 32), giantMat));
+  giant.add(new THREE.Mesh(new THREE.SphereGeometry(104, 40, 24), haloMat));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(118, 175, 96, 4), new THREE.ShaderMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { c: { value: pa.clone().lerp(new THREE.Color(1, 1, 1), 0.5) } },
+    vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 c; varying vec2 vP; void main() { float r = floor(length(vP)) ; float k = fract(sin(r * 12.9898) * 43758.5453); float a = (0.25 + 0.5 * k) * smoothstep(118.0, 124.0, r) * (1.0 - smoothstep(168.0, 175.0, r)); a *= step(0.18, fract(r * 0.071)); gl_FragColor = vec4(c * (0.8 + 0.4 * k), a * 0.75); }' }));
+  ring.rotation.x = Math.PI / 2.3; ring.rotation.y = 0.3; giant.add(ring); if (SR) { ring.visible = SR() < 0.55; ring.rotation.y = SR() * 2; }
+  sky.userData.giantMat = giantMat;
+  // moons: pixel-shaded, cratered and lit by the sun
+  const moonMat = (c, sd) => new THREE.ShaderMaterial({ fog: false, uniforms: { c: { value: new THREE.Color(c) }, sunDir: skyMat.uniforms.sunDir, sd: { value: sd } },
+    vertexShader: 'varying vec3 vN; varying vec3 vW; void main() { vN = normal; vW = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 c; uniform vec3 sunDir; uniform float sd; varying vec3 vN; varying vec3 vW;' + NOISE + ' void main() { vec3 q = floor(normalize(vN) * 18.0) / 18.0; float cr = fb3(q * 4.0 + sd); vec3 col = c * (0.75 + 0.5 * cr) * (1.0 - 0.35 * smoothstep(0.55, 0.62, vn3(q * 6.0 + sd))); float lit = smoothstep(-0.2, 0.35, dot(normalize(vW), sunDir)); gl_FragColor = vec4(col * (0.18 + 0.95 * lit), 1.0); }' });
+  const moon = (r, c, x, y, z, sd) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), moonMat(c, sd)); m.position.set(x, y, z); sky.add(m); return m; };
+  moon(15, 0xd8e6ef, 320, 260, -260, 1.3); moon(8, 0x9fe0d0, 380, 180, -150, 7.1); moon(4.5, 0xe8c8a8, 150, 330, -300, 4.4);
+  if (SR) sky.children.slice(-3).forEach(m => { m.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), SR() * 6.28); m.visible = SR() < 0.8; });
   sky.add(sunDisc);
 }
 
@@ -4728,7 +4778,7 @@ function updateWorld(dt) {
   scene.background.copy(horizon); scene.fog.color.copy(horizon);
   scene.fog.near = 40 - storm * 28; scene.fog.far = 115 - storm * 60;
   const skyB = 0.14 + 0.86 * daylight; skyMat.color.setRGB(skyB * (1 - storm * 0.3), skyB, skyB * (1 - storm * 0.5));
-  starMat.opacity = 0.15 + 0.75 * (1 - daylight);
+  starMat.opacity = 0.28 + 0.65 * (1 - daylight); skyMat.uniforms.night.value = 1 - daylight; sky.userData.giantMat.uniforms.time.value = performance.now() / 1000;
   waterMat.color.setRGB(0.5 + 0.5 * lightLevel, 0.5 + 0.5 * lightLevel, 0.56 + 0.44 * lightLevel);
   // block shader: sun strength, moonlight tint, lamp flicker, the suit headlamp and fog
   const U = chunkMat.uniforms;
@@ -5822,7 +5872,7 @@ renderHotbar(); renderHearts(); renderFood(); renderGoals(); selectSlot(sel);
 let castT = 0; const _sunW = new THREE.Vector3();
 // first grazers appear right away, scattered around the island
 creatures.filter(c => c.kind === 'grazer' || c.kind === 'flyer').forEach(c => { const p = landSpot(12, 45, false); if (p && livesHere(c, p)) { spawn(c, p); if (c.kind === 'flyer') c.pos.y += c.hover; } else c.respawnT = 2 + rand() * 4; });
-window.__game = { mq: () => mq, mqAdvance, MQ, worldQuests, addItemX: (i, n) => addItem(i, n), npcs: () => npcs, talkTo, STRUCTS, questState, HERE_Q, openQuestLog, station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
+window.__game = { sky, mq: () => mq, mqAdvance, MQ, worldQuests, addItemX: (i, n) => addItem(i, n), npcs: () => npcs, talkTo, STRUCTS, questState, HERE_Q, openQuestLog, station: () => STATIONS[SYS], giveCredits: n => addCredits(n), credits: () => credits, chunkCount: () => [chunks.size, CHUNKS.size, Math.round(viewR)], benchChunks: (x, z, n) => { const t0 = performance.now(); let lt = 0, bt = 0; for (let i = 0; i < n; i++) { const cx = (x >> 4) + i, cz = z >> 4; let a = performance.now(); for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) lightChunk(cx + dx, cz + dz); lt += performance.now() - a; a = performance.now(); buildChunk(cx, cz); bt += performance.now() - a; } return [lt / n, bt / n]; }, camera, scene, cam, hero, player, clock, weather, creatures, keys, pressed, addItem, count, done, slots, setRunning: v => (running = v), getB, setBlock, POD, updateWorld, currentTarget, setMouse: v => (mouseDown = v), eat, placeBlock, save, openCraft, openShip, startLaunch, machines, ship, flight, boardShip, flightUse, spaceScene, selectSlot, useBlock, powered, SND, rovers, spawnRover, useRover, exitRover, shipModel, updateShipModel, openMap, setMapMode, zoomMap, explored, resume, groundY, mapMarkers, SYS: () => SYS, PLANETS: () => PLANETS, setSystem, count, biomeAt, heightAt, spawnC: (c, p) => spawn(c, p), setWaypoint, targetAhead, mapView: m => MAP.views[m], surfWp: () => surfWp, setSurfWp, targetMarker, destSys: () => destSys, setDestination, toggleAutopilot, gates: () => SYS_GATES[SYS], MAP, mapState: () => ({ v: MAP.views.galaxy, gx: GX.x, gz: GX.z, tess: [-1380, 720] }) };
 requestAnimationFrame(frame);
 })();
 </script>
