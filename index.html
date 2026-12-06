@@ -2925,7 +2925,7 @@ const shipParts = {};
   const L = c => new THREE.MeshLambertMaterial({ color: c, vertexColors: true });
   const WHITE = L(0xeef1f6), PALE = L(0x2f6ad8), ORANGE = L(0xf2c230), DARK = L(0x2c323d), STEEL = L(0x8a919e);
   const GLOW = new THREE.MeshBasicMaterial({ color: 0x4ef5c6 }), HOT = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xb59bff).multiplyScalar(1.5) });
-  const GLASS = new THREE.MeshLambertMaterial({ color: 0x8fdcff, emissive: 0x0a3a4a, transparent: true, opacity: 0.55, depthWrite: false });
+  const GLASS = new THREE.MeshLambertMaterial({ color: 0x4a9ac0, emissive: 0x0c3448, transparent: true, opacity: 0.82, depthWrite: false });   // dark tinted glass, like a real canopy
   const SUIT = L(0xe8ecf2), VISOR = new THREE.MeshLambertMaterial({ color: 0x1a2a3a, emissive: 0x0a2030 });
   shipModel.userData.mats = { WHITE, PALE, ORANGE, DARK };
   const SLOT = [null, WHITE, PALE, ORANGE, DARK, STEEL, GLASS, GLOW, HOT, SUIT, VISOR];
@@ -2943,9 +2943,13 @@ const shipParts = {};
         const ax = nx ? [0, 1, 2] : ny ? [1, 2, 0] : [2, 0, 1], c = [i, j, k], o = [nx, ny, nz];
         const corner = (a, b) => { const p = [0, 0, 0]; p[ax[0]] = c[ax[0]] + (o[ax[0]] > 0 ? 1 : 0); p[ax[1]] = c[ax[1]] + a; p[ax[2]] = c[ax[2]] + b; return p.map(v => v * U); };
         const q = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)], flip = (o[ax[0]] < 0);
-        const order = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
+        // ambient occlusion per corner: darker where the corner tucks in next to other voxels
+        const solid = (du, dv) => { const p = [i + nx, j + ny, k + nz]; p[ax[1]] += du; p[ax[2]] += dv; return has(p[0], p[1], p[2]) ? 1 : 0; };
+        const ao = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => { const su = a ? 1 : -1, sv = b ? 1 : -1, s1 = solid(su, 0), s2 = solid(0, sv); return s1 && s2 ? 0 : 3 - s1 - s2 - solid(su, sv); });
+        const turn = ao[0] + ao[2] < ao[1] + ao[3];   // split the quad along its brighter diagonal so the shading stays smooth
+        const order = flip ? (turn ? [1, 0, 3, 1, 3, 2] : [0, 2, 1, 0, 3, 2]) : (turn ? [1, 2, 3, 1, 3, 0] : [0, 1, 2, 0, 2, 3]);
         const shade = tone * (ny > 0 ? 1.0 : ny < 0 ? 0.72 : nx ? 0.88 : 0.94);
-        for (const n of order) { P.pos.push(...q[n]); P.nor.push(nx, ny, nz); P.col.push(shade, shade, shade); }
+        for (const n of order) { const s = shade * (0.58 + 0.14 * ao[n]); P.pos.push(...q[n]); P.nor.push(nx, ny, nz); P.col.push(s, s, s); }
       }
     }
     const g = new THREE.Group();
@@ -2961,14 +2965,16 @@ const shipParts = {};
     for (let i = Math.floor(x0 / U); i < Math.ceil(x1 / U); i++) for (let j = Math.floor(y0 / U); j < Math.ceil(y1 / U); j++) for (let k = Math.floor(z0 / U); k < Math.ceil(z1 / U); k++) {
       const s = f((i + 0.5) * U, (j + 0.5) * U, (k + 0.5) * U); if (s) cells.set(i + ',' + j + ',' + k, s);
     }
-    return meshVox(cells);
+    const g = new THREE.Group(); g.userData.cells = cells; PIECES.push(g); return g;   // meshed at the end, once every part has claimed its voxels
   }
+  const PIECES = [];
+  const ghostMat = new THREE.MeshBasicMaterial({ color: 0x9ffff0, transparent: true, opacity: 0.24, depthWrite: false, blending: THREE.AdditiveBlending });
   const add = (key, mesh) => { (shipParts[key] = shipParts[key] || []).push(mesh); shipModel.add(mesh); return mesh; };
   const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
   // fuselage profile along z (nose toward -z): half width, bottom and top
-  const prof = z => z < -4 ? { w: lerp(0.3, 1.05, (z + 7.2) / 3.2), b: lerp(1.75, 1.25, (z + 7.2) / 3.2), t: lerp(2.0, 2.6, (z + 7.2) / 3.2) }
-    : z < 2.2 ? { w: lerp(1.05, 1.3, (z + 4) / 2.5), b: 1.15, t: 2.7 } : { w: lerp(1.3, 0.95, (z - 2.2) / 2.6), b: lerp(1.15, 1.35, (z - 2.2) / 2.6), t: lerp(2.7, 2.45, (z - 2.2) / 2.6) };
-  const inBody = (x, y, z) => { if (z < -7.2 || z > 4.8) return false; const p = prof(z), yc = (p.b + p.t) / 2, hh = (p.t - p.b) / 2; return (x / p.w) ** 2.4 + ((y - yc) / hh) ** 4 <= 1.0; };
+  const prof = z => z < -4 ? { w: lerp(0.4, 1.2, (z + 7.2) / 3.2), b: lerp(1.6, 1.05, (z + 7.2) / 3.2), t: lerp(2.15, 2.95, (z + 7.2) / 3.2) }
+    : z < 2.2 ? { w: lerp(1.2, 1.45, (z + 4) / 2.5), b: 1.0, t: 3.05 } : { w: lerp(1.45, 1.05, (z - 2.2) / 2.6), b: lerp(1.0, 1.25, (z - 2.2) / 2.6), t: lerp(3.05, 2.7, (z - 2.2) / 2.6) };
+  const inBody = (x, y, z) => { if (z < -7.2 || z > 4.8) return false; const p = prof(z), yc = (p.b + p.t) / 2, hh = (p.t - p.b) / 2; return Math.abs(x / p.w) ** 2.4 + ((y - yc) / hh) ** 4 <= 1.0; };   // abs: a fractional power of a negative number is NaN
   const bodyPaint = (x, y, z) => {
     const p = prof(z), top = y > p.t - 0.3, side = Math.abs(x) > p.w - 0.3;
     if (side && y > 1.9 && y < 2.15 && z < 2.6) return Y;                       // the long yellow flash down each flank
@@ -2981,30 +2987,30 @@ const shipParts = {};
     return W;
   };
   // hull, in four sections that appear as you install hull plates
-  for (const [z0, z1] of [[-7.3, -4], [-4, -1], [-1, 2], [2, 4.9]]) add('hull', piece(-1.4, 1.4, 1, 2.9, z0, z1, (x, y, z) => inBody(x, y, z) ? bodyPaint(x, y, z) : 0));
+  for (let s = 0; s < 10; s++) { const z0 = -7.3 + s * 1.22, z1 = z0 + 1.22; add('hull', piece(-1.6, 1.6, 0.9, 3.2, z0, z1, (x, y, z) => inBody(x, y, z) ? bodyPaint(x, y, z) : 0)); }
   // dorsal spine and the blue name plate on its flank
-  add('hull', piece(-0.5, 0.5, 2.5, 3.3, -1.2, 3.6, (x, y, z) => {
-    const top = lerp(3.15, 2.85, (z - 1.5) / 2); if (y > top || y < 2.6) return 0;
-    return Math.abs(x) > 0.25 && y > 2.8 && ((z * 4) | 0) % 3 === 0 ? D : y > top - 0.25 ? B : W; }));
+  add('hull', piece(-0.5, 0.5, 2.8, 3.7, -1.2, 3.6, (x, y, z) => {
+    const top = lerp(3.55, 3.2, (z - 1.5) / 2); if (y > top || y < 2.9) return 0;
+    return Math.abs(x) > 0.25 && y > 3.1 && ((z * 4) | 0) % 3 === 0 ? D : y > top - 0.25 ? B : W; }));
   // cockpit: a glass canopy with a dark frame, and the pilot inside
-  add('navcore', piece(-1.0, 1.0, 2.4, 3.6, -4.6, -1.4, (x, y, z) => {
-    const t = (z + 4.6) / 3.2, top = lerp(2.6, 3.35, Math.min(1, t * 2.2)) - Math.max(0, t - 0.75) * 1.6, w = lerp(0.55, 0.95, t * 1.6);
-    if (y > top || Math.abs(x) > w || y < 2.55) return 0;
-    const inner = Math.abs(x) < w - 0.25 && y < top - 0.25 && y > 2.6 && z > -4.3 && z < -1.7;
+  add('navcore', piece(-1.1, 1.1, 2.6, 4.2, -4.8, -1.3, (x, y, z) => {   // a big bubble canopy
+    const t = (z + 4.8) / 3.5, top = lerp(2.9, 3.95, Math.min(1, t * 2.0)) - Math.max(0, t - 0.72) * 2.2, w = lerp(0.6, 1.05, t * 1.6);
+    if (y > top || Math.abs(x) > w || y < 2.85) return 0;
+    const inner = Math.abs(x) < w - 0.25 && y < top - 0.25 && y > 2.9 && z > -4.5 && z < -1.6;
     if (inner) return 0;
-    if (Math.abs(z + 2.9) < 0.13 || Math.abs(x) > w - 0.25 && y < 2.85) return D;   // frame rib and sill
+    if (Math.abs(z + 3.0) < 0.13 || Math.abs(x) > w - 0.25 && y < 3.15) return D;   // frame rib and sill
     return G; }));
-  shipModel.userData.pilot = add('navcore', piece(-0.4, 0.4, 2.4, 3.3, -3.4, -2.2, (x, y, z) => {   // the pilot: helmet, visor and shoulders
-    if (y < 2.85 && Math.abs(x) < 0.38 && z > -2.75 && z < -2.25) return SU;
-    if (y >= 2.85 && y < 3.2 && Math.abs(x) < 0.2 && z > -2.85 && z < -2.35) return z < -2.6 && y < 3.1 ? VI : SU;
+  shipModel.userData.pilot = add('navcore', piece(-0.4, 0.4, 2.8, 3.6, -3.4, -2.2, (x, y, z) => {   // the pilot: helmet, visor and shoulders
+    if (y > 2.9 && y < 3.15 && Math.abs(x) < 0.38 && z > -2.75 && z < -2.25) return SU;
+    if (y >= 3.15 && y < 3.5 && Math.abs(x) < 0.2 && z > -2.85 && z < -2.35) return z < -2.6 && y < 3.4 ? VI : SU;
     return 0; }));
-  add('navcore', piece(-0.13, 0.13, 1.5, 1.8, -7.6, -7.1, () => E));   // nose sensor
+  add('navcore', piece(-0.13, 0.13, 1.6, 1.9, -7.6, -7.1, () => E));   // nose sensor
   // engines: two big nacelles beside the body, with a glowing violet exhaust
-  for (const sx of [-1, 1]) add('thruster', piece(sx * 1.75 - 0.75, sx * 1.75 + 0.75, 1.25, 2.75, -0.2, 5.3, (x, y, z) => {
-    const dx = x - sx * 1.75, dy = y - 2.0, r = Math.hypot(dx, dy), R = z < 0.5 ? lerp(0.4, 0.68, (z + 0.2) / 0.7) : 0.68;
+  for (const sx of [-1, 1]) add('thruster', piece(sx * 2.05 - 0.8, sx * 2.05 + 0.8, 1.2, 2.85, -0.2, 5.3, (x, y, z) => {
+    const dx = x - sx * 2.05, dy = y - 2.0, r = Math.hypot(dx, dy), R = z < 0.5 ? lerp(0.45, 0.75, (z + 0.2) / 0.7) : 0.75;
     if (r > R) return 0;
-    if (z > 5.0) return r < 0.45 ? V : D;                     // exhaust with a dark rim
-    if (z > 4.6) return r > 0.5 ? D : V;
+    if (z > 5.0) return r < 0.5 ? V : D;                     // exhaust with a dark rim
+    if (z > 4.6) return r > 0.55 ? D : V;
     if (Math.abs(z - 3.9) < 0.26) return Y;                   // yellow band
     if (z < 0.3) return r < 0.3 ? D : W;                      // intake
     return dy < -0.15 ? B : (Math.abs(z - 1.9) < 0.13 ? D : W); }));
@@ -3021,9 +3027,9 @@ const shipParts = {};
     return B; }));
   for (const sx of [-1, 1]) add('frame', piece(sx * 5.25 - 0.15, sx * 5.25 + 0.15, 1.7, 2.9, 1.8, 5.2, (x, y, z) => {   // wingtip fins
     const back = 2.3 + (y - 1.7) * 1.2; return z > back && z < back + 1.1 ? (y > 2.5 ? Y : B) : 0; }));
-  add('frame', piece(-0.26, 0.26, 2.6, 6.2, 0.6, 6.6, (x, y, z) => {   // tail fin: swept, blue with a yellow tip and a white flash
-    const h = y - 2.7, le = 1.2 + h * 1.15, te = 4.2 + h * 0.6; if (h < 0 || z < le || z > te || y > 5.2) return 0;
-    if (y > 4.7) return Y; if (h > 0.7 && h < 0.95) return W; return Math.abs(x) < 0.13 ? D : B; }));
+  add('frame', piece(-0.26, 0.26, 2.9, 6.2, 0.6, 6.6, (x, y, z) => {   // tail fin: swept, blue with a yellow tip and a white flash
+    const h = y - 3.0, le = 1.2 + h * 1.15, te = 4.2 + h * 0.6; if (h < 0 || z < le || z > te || y > 5.4) return 0;
+    if (y > 4.9) return Y; if (h > 0.7 && h < 0.95) return W; return Math.abs(x) < 0.13 ? D : B; }));
   const leg = (lx, lz) => piece(lx - 0.4, lx + 0.4, 0, 1.4, lz - 0.4, lz + 0.4, (x, y, z) => {
     const dx = Math.abs(x - lx), dz = Math.abs(z - lz);
     if (y < 0.15) return dx < 0.38 && dz < 0.38 ? D : 0;                     // foot pad
@@ -3031,18 +3037,22 @@ const shipParts = {};
     return dx < 0.13 && dz < 0.13 ? (y > 0.9 ? D : S) : 0; });
   add('frame', leg(0, -4.4)); add('frame', leg(-1.5, 2.6)); add('frame', leg(1.5, 2.6));
   // fuel cells: glowing strips along the flanks
-  for (let i = 0; i < 8; i++) { const sx = i % 2 ? 1 : -1, z = -3.2 + Math.floor(i / 2) * 1.3; add('cell', piece(sx * 1.2 - 0.2, sx * 1.2 + 0.2, 2.25, 2.5, z - 0.5, z + 0.5, (x, y, zz) => inBody(x, y, zz) && !inBody(x - sx * 0.3, y, zz) ? E : 0)); }
+  for (let i = 0; i < 8; i++) { const sx = i % 2 ? 1 : -1, z = -3.2 + Math.floor(i / 2) * 1.3; add('cell', piece(sx * 1.45 - 0.5, sx * 1.45 + 0.5, 2.5, 2.75, z - 0.3, z + 0.3, (x, y, zz) => !inBody(x, y, zz) && inBody(x - sx * 0.25, y, zz) ? E : 0)); }   // just outside the hull, so they never fight with it
   // reactor: a glowing ring set into the spine behind the cockpit
-  add('reactor', piece(-0.55, 0.55, 3.0, 3.35, -1.1, 0.0, (x, y, z) => { const r = Math.max(Math.abs(x), Math.abs(z + 0.55)); return r > 0.5 ? 0 : r > 0.3 ? E : D; }));
-  // ghost outline of the finished ship
-  const ghostMat = new THREE.MeshBasicMaterial({ color: 0x9ffff0, transparent: true, opacity: 0.13, depthWrite: false });
-  const gb = (w, h, d, x, y, z) => { const o = new THREE.Mesh(roundBox(w, h, d, 0.12), ghostMat); o.position.set(x, y, z); return o; };
-  const ghost = new THREE.Group(); [gb(2.6, 1.6, 12, 0, 1.95, -1.2), gb(11, 0.3, 3.5, 0, 1.7, 1.6), gb(0.3, 3.3, 3, 0, 4.3, 3.4), gb(1.4, 1.4, 5.4, -1.75, 2, 2.5), gb(1.4, 1.4, 5.4, 1.75, 2, 2.5)].forEach(o => ghost.add(o));
-  shipModel.add(ghost); shipModel.userData.ghost = ghost;
+  add('reactor', piece(-0.55, 0.55, 3.3, 3.65, -1.1, 0.0, (x, y, z) => { const r = Math.max(Math.abs(x), Math.abs(z + 0.55)); return r > 0.5 ? 0 : r > 0.3 ? E : D; }));
+  // each voxel belongs to one part only (the later, more detailed part wins), so no two surfaces ever overlap and flicker
+  const owner = new Map(); PIECES.forEach((g, n) => { for (const k of g.userData.cells.keys()) owner.set(k, n); });
+  PIECES.forEach((g, n) => {
+    const mine = new Map(); for (const [k, v] of g.userData.cells) if (owner.get(k) === n) mine.set(k, v);
+    meshVox(mine).children.slice().forEach(c => g.add(c)); delete g.userData.cells;
+    // a see-through outline of this part, shown until it is installed
+    g.children.forEach(c => { c.userData.mat = c.material; }); g.userData.ghost = true;   // swapped to the ghost material until installed
+  });
+  const ghost = new THREE.Group(); shipModel.add(ghost); shipModel.userData.ghost = ghost; shipModel.userData.ghostMat = ghostMat;
   // engine flames for the launch: violet rear jets plus downward lift jets
   const flames = new THREE.Group(); shipModel.add(flames); flames.visible = false;
   const fMat = new THREE.MeshBasicMaterial({ color: 0xc9a8ff, transparent: true, opacity: 0.8 }), fCore = new THREE.MeshBasicMaterial({ color: 0xf0f4ff, transparent: true, opacity: 0.9 });
-  for (const sx of [-1.75, 1.75]) { const f = new THREE.Group(); f.position.set(sx, 2.0, 5.35); f.rotation.x = Math.PI / 2; const c = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.8, 10), fMat); c.position.y = 1.4; c.rotation.x = Math.PI; f.add(c); const k = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.5, 8), fCore); k.position.y = 0.75; k.rotation.x = Math.PI; f.add(k); flames.add(f); }
+  for (const sx of [-2.05, 2.05]) { const f = new THREE.Group(); f.position.set(sx, 2.0, 5.35); f.rotation.x = Math.PI / 2; const c = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.8, 10), fMat); c.position.y = 1.4; c.rotation.x = Math.PI; f.add(c); const k = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.5, 8), fCore); k.position.y = 0.75; k.rotation.x = Math.PI; f.add(k); flames.add(f); }
   for (const sx of [-3.0, 3.0]) { const f = new THREE.Group(); f.position.set(sx, 1.0, 1.5); f.rotation.x = Math.PI; const c = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.8, 10), fMat); c.position.y = 0.9; c.rotation.x = Math.PI; f.add(c); flames.add(f); }
   shipModel.userData.flames = flames;
   shipModel.scale.setScalar(1.2);   // a big ship: it should tower over you on the pad
@@ -3068,7 +3078,7 @@ function updateShipModel() {
   shipModel.visible = !!pm || !!ship.at;
   if (!shipModel.visible) return;
   if (!launch) { if (ship.at) { shipModel.position.set(ship.at.x, ship.at.y, ship.at.z); shipModel.rotation.set(0, ship.at.yaw, 0); } else { shipModel.position.set(pm.x + 0.5, pm.y + 1, pm.z + 0.5); shipModel.rotation.set(0, 0, 0); } }
-  for (const k in shipParts) { const arr = shipParts[k]; const n = Math.ceil(arr.length * Math.min(1, ship.installed[k] / SHIP_NEEDS[k])); arr.forEach((m, i) => (m.visible = i < n)); }
+  for (const k in shipParts) { const arr = shipParts[k]; const n = Math.ceil(arr.length * Math.min(1, ship.installed[k] / SHIP_NEEDS[k])); arr.forEach((m, i) => { const on = i < n; m.visible = true; m.userData.on = on; m.children.forEach(c => { if (c.userData.mat) c.material = on ? c.userData.mat : shipModel.userData.ghostMat; }); }); }
   shipModel.userData.ghost.visible = !shipComplete();
   shipModel.userData.pilot.visible = false;   // you sit in that seat when you fly
 }
@@ -3100,6 +3110,7 @@ if (saved) {
     if (saved.ship) { Object.assign(ship.installed, saved.ship.installed || {}); ship.launched = !!saved.ship.launched; if (saved.ship.pad != null && machines.has(saved.ship.pad)) ship.pad = saved.ship.pad; if (saved.ship.at) ship.at = saved.ship.at; if (saved.ship.fuel != null) ship.fuel = saved.ship.fuel; ship.hyper = !!saved.ship.hyper; }
   } catch (e) { console.warn('Machine save could not be read', e); }
 }
+if (CREATIVE) for (const k in SHIP_NEEDS) ship.installed[k] = SHIP_NEEDS[k];   // creative: everything is unlocked, including a finished ship
 updateShipModel();
 
 const DRILL_LOOT = [['ferro', 0.45], ['basalt', 0.3], ['lumite', 0.25]];
